@@ -1279,6 +1279,13 @@ do {
         slid = max(slid, Rig.length(d - n * (d * n).sum()))
     }
     check(slid < 1e-3, "under cloth the skin moves in and out, never along itself: \(slid)")
+    var bareThigh: Float = 0, cladThigh: Float = 0
+    let rise = mesh.band[.male] ?? []
+    for v in 0..<mesh.count where rise[v] > 0.3 && rise[v] < 0.4 && mesh.arm[v] < 0.05 {
+        bareThigh = max(bareThigh, abs(shape.rest[v * 3]))
+        cladThigh = max(cladThigh, abs(dressedAgain[v * 3]))
+    }
+    check(abs(cladThigh - bareThigh) < bareThigh * 0.02, "under cloth a thigh keeps its width: \(bareThigh) bare, \(cladThigh) dressed")
 
     // The ink: five skins, a line that thins with the picture and never to a hair.
     check(BodyInk.tones.count == 5 && BodyInk(tone: 9, cutOut: true).skin == BodyInk.rgb(BodyInk.tones[4]) && BodyInk(tone: 0, cutOut: false).edge == nil, "five skin tones, the pale edge only when the body is cut out of the dark")

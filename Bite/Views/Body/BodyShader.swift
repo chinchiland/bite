@@ -111,8 +111,9 @@ enum BodyShader {
             float sleeve = aa(arm, 0.12) * (1.0 - aa(along, 0.43));
             float tee = max(torso, sleeve);
             float jeans = within(0.04, 0.552, band) * body * (1.0 - tee);
-            c = mix(c, mix(shade(u.tee.rgb) * float3(1.04, 1.1, 1.14), u.tee.rgb, lit), tee);
-            c = mix(c, mix(shade(u.jeans.rgb), u.jeans.rgb, lit), jeans);
+            float soft = aa(dot(n, key), \#(BodyInk.clothTerminator));
+            c = mix(c, mix(shade(u.tee.rgb) * float3(1.04, 1.1, 1.14), u.tee.rgb, soft), tee);
+            c = mix(c, mix(shade(u.jeans.rgb), u.jeans.rgb, soft), jeans);
             cover = max(tee, jeans);
             hems = max(hem(band, 0.535, u.hems.x), hem(band, 0.04, u.hems.x)) * body;
             hems = max(hems, hem(along, 0.43, u.hems.y) * aa(arm, 0.5));

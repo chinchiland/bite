@@ -289,20 +289,23 @@ struct BodyShape {
     }
 
     /// The shape under a tee and jeans: each covered vertex drawn toward the middle of its
-    /// neighbours, a dozen times, which melts small forms and keeps the large ones. It moves in
-    /// and out along its own normal only: a vertex that slid along the skin would take its place
-    /// on the cloth with it, and every hem would wave.
-    static func dressed(_ rest: [Float], normals: [Float], mesh: BodyMesh, sex: Sex) -> [Float] {
+    /// neighbours, then pushed back a little further than it came (Taubin, 1995), many times
+    /// over. Small forms melt (a navel, a nipple, the lines between muscles) and the large ones
+    /// keep their size, so a leg in jeans is as thick as the leg. A vertex moves in and out
+    /// along its own normal only: one that slid along the skin would take its place on the cloth
+    /// with it, and every hem would wave.
+    static func dressed(_ rest: [Float], normals: [Float], mesh: BodyMesh, sex: Sex, passes: Int = 24) -> [Float] {
         let cover = Rig.puffs(mesh, sex: sex).map { min($0 / 0.06, 1) }
         var p = rest, q = rest
-        for _ in 0..<12 {
+        for pass in 0..<passes * 2 {
+            let step: Float = pass % 2 == 0 ? 0.5 : -0.53
             for v in 0..<mesh.count where cover[v] > 0 {
                 let from = Int(mesh.nearFrom[v]), to = Int(mesh.nearFrom[v + 1])
                 guard to > from else { continue }
                 var sum = SIMD3<Float>(0, 0, 0)
                 for k in from..<to { let u = Int(mesh.near[k]) * 3; sum += SIMD3(p[u], p[u + 1], p[u + 2]) }
                 let here = SIMD3(p[v * 3], p[v * 3 + 1], p[v * 3 + 2]), n = SIMD3(normals[v * 3], normals[v * 3 + 1], normals[v * 3 + 2])
-                let moved = here + n * (((sum / Float(to - from) - here) * n).sum() * 0.5 * cover[v])
+                let moved = here + n * (((sum / Float(to - from) - here) * n).sum() * step * cover[v])
                 q[v * 3] = moved.x; q[v * 3 + 1] = moved.y; q[v * 3 + 2] = moved.z
             }
             p = q

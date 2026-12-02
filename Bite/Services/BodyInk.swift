@@ -65,6 +65,8 @@ struct BodyInk {
     static let key = Rig.unit(SIMD3(-6, 8, 7))
     /// The light's edge: skin facing the light more than this is lit.
     static let terminator: Float = 0.06
+    /// Cloth's edge sits further round: a tee shades at its side, never at each small form under it.
+    static let clothTerminator: Float = -0.12
     /// A surface turned further from the eye than this is drawn as line.
     static let contour: Float = 0.17
     /// Past the wrist that much of the line goes: fingers are too fine for all of it.

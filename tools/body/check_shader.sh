@@ -22,7 +22,7 @@ ink = open('Bite/Services/BodyInk.swift', encoding='utf-8').read()
 def number(match):
     # The look's numbers are written into the shader from BodyInk: here, any one number will do.
     name = match.group(1)
-    found = re.search(r'static let ' + name + r': Float = ([0-9.]+)', ink)
+    found = re.search(r'static let ' + name + r': Float = (-?[0-9.]+)', ink)
     if not found:
         sys.exit(f'the shader reads BodyInk.{name}, which is not a Float constant there')
     return found.group(1)
