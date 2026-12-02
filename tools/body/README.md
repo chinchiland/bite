@@ -34,3 +34,12 @@ tools/body/preview.sh out.ppm zoom=hand.L:4 grip=1         # a fist, close up
 
 Every option is listed at the top of `Preview/main.swift`. It mirrors `BodyShader.swift` by hand:
 when one changes, change the other.
+
+## The shader, checked without a Mac
+
+Metal compiles the shader on the phone, the first time a body is drawn, so a slip in it never
+fails a build: it shows as flat figures on the screen. `check_shader.sh` reads the shader out of
+`BodyShader.swift` and runs it through clang as C++, against a small stand-in for Metal's library
+(`ShaderCheck/metal_stdlib`). It catches syntax, a name that is a Metal type (a parameter called
+`half` once got through), a wrong argument, a missing member. `tools/check.sh` runs it. A new
+function or swizzle in the shader needs its line in the stand-in.

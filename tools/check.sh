@@ -3,6 +3,7 @@
 #   1. every Swift file parses
 #   2. the data layer (models, Open Food Facts decoding, basics, scores and ranks, the Claude
 #      photo estimate request and parsing, goal math) compiles and passes its tests
+#   3. the body's Metal shader reads as Metal should, against a stand-in for its library
 # The SwiftUI screens need Xcode or the GitHub Actions workflow to build.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -24,6 +25,10 @@ if grep -rln "MirrorPicture\|MirrorVault" Bite/Services/ClaudeVision.swift Bite/
 if grep -rln "ClaudeVision\|claudeKey\|BiteVision\|PhotoEstimator" Bite/Views/Mirror Bite/Services/Mirror*.swift; then echo "no estimate near the mirror"; walls=1; fi
 [ "$walls" -eq 0 ] || exit 1
 echo "the mirror stays apart"
+
+echo "== the body's shader"
+# Metal compiles it on the phone, so a slip in it never fails a build: read it here first.
+bash tools/body/check_shader.sh
 
 echo "== logic tests"
 OUT="$(mktemp -d)"

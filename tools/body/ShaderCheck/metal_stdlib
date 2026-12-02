@@ -1,0 +1,86 @@
+// A stand-in for Metal's standard library, just enough of it for clang to read the body's
+// shader as C++ (tools/body/check_shader.sh). Nothing here runs: it only gives every type,
+// swizzle and function the shader uses a declaration, so a slip in the shader is an error here
+// before it is one on the phone.
+#pragma once
+
+namespace metal {}
+
+// Metal's own words. `half` is a type there and can never be a name: as `short`, any use of it
+// as one fails here too.
+#define constant const
+#define device
+#define vertex
+#define fragment
+#define half short
+typedef unsigned int uint;
+
+struct float2 {
+    float x, y;
+    float2();
+    float2(float v);
+    float2(float x, float y);
+};
+
+struct packed_float3 {
+    float x, y, z;
+};
+
+struct float3 {
+    float x, y, z, r, g, b;
+    float2 xy;
+    float3();
+    float3(float v);
+    float3(float x, float y, float z);
+    float3(float2 xy, float z);
+    explicit float3(packed_float3 v);
+};
+
+struct float4 {
+    float x, y, z, w, r, g, b, a;
+    float2 xy;
+    float3 xyz, rgb;
+    float4();
+    float4(float v);
+    float4(float x, float y, float z, float w);
+    float4(float3 xyz, float w);
+    float4(float2 xy, float z, float w);
+};
+
+struct float4x4 {
+    float4 columns[4];
+};
+
+#define METAL_VECTOR(T) \
+    T operator+(T a, T b); T operator-(T a, T b); T operator*(T a, T b); T operator/(T a, T b); \
+    T operator+(T a, float b); T operator-(T a, float b); T operator*(T a, float b); T operator/(T a, float b); \
+    T operator+(float a, T b); T operator-(float a, T b); T operator*(float a, T b); T operator/(float a, T b); \
+    T operator-(T a); \
+    T normalize(T v); float length(T v); float dot(T a, T b); float distance(T a, T b); \
+    T mix(T a, T b, float t); T mix(T a, T b, T t); T fract(T v); T abs(T v); T fwidth(T v); \
+    T min(T a, T b); T max(T a, T b); T clamp(T v, T lo, T hi); T clamp(T v, float lo, float hi); \
+    T smoothstep(T a, T b, T x); T smoothstep(float a, float b, T x); T step(T edge, T x); T step(float edge, T x); \
+    T saturate(T v); T sqrt(T v); T pow(T v, T e);
+METAL_VECTOR(float2)
+METAL_VECTOR(float3)
+METAL_VECTOR(float4)
+#undef METAL_VECTOR
+
+float3 cross(float3 a, float3 b);
+float4 operator*(float4x4 m, float4 v);
+float4x4 operator*(float4x4 a, float4x4 b);
+
+float mix(float a, float b, float t);
+float fract(float v);
+float abs(float v);
+float fwidth(float v);
+float min(float a, float b);
+float max(float a, float b);
+float clamp(float v, float lo, float hi);
+float smoothstep(float a, float b, float x);
+float step(float edge, float x);
+float saturate(float v);
+float sqrt(float v);
+float pow(float v, float e);
+float sign(float v);
+float floor(float v);

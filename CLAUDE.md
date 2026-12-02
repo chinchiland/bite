@@ -15,7 +15,7 @@ A calm calorie tracker for iPhone in SwiftUI (iOS 17+, SwiftData, Swift 5 langua
 ## On a Mac
 
 - **Install on the plugged-in iPhone:** `tools/install-on-iphone.sh` (Bite and Bite Demo, signed with team CKPJMS3P4U). See `docs/mac.md`.
-- **Checks:** `tools/check.sh` (every file parses, every string is translated, the logic tests pass). Run it before committing.
+- **Checks:** `tools/check.sh` (every file parses, every string is translated, the body's Metal shader reads as Metal should, the logic tests pass). Run it before committing.
 - **Demo data:** a Debug run with the `-demo YES` argument, or the Bite Demo app (Release with the compile condition `BITE_DEMO`; demo code sits behind `#if DEBUG || BITE_DEMO`). Screenshot arguments (Debug only): `-onboarded YES`, `-health.asked YES`, `-screen food|search|settings|week|month|dish|...`, `-anchor center|bottom|usual`, `-clock 19:30`, `-query skyr`.
 
 ## CI
