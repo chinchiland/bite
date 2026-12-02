@@ -1247,10 +1247,38 @@ do {
     }
     check(moved > 1000 && faceMoved == 0 && shape.dressed.isEmpty, "cloth smooths the \(moved) vertices it covers and none of the face")
 
-    // A woman's fat stands off her body about half as far, so it is read on her own scale.
+    // The fat's dots follow fat mass, whatever the muscle: as much fat shows as much, a body
+    // with almost none shows none, and a woman's reads on her own scale.
+    func most(_ sex: Sex, muscle: Double, weight: Double) -> Float {
+        BodyShape(mesh: mesh, sex: sex, muscle: muscle, weight: weight, bare: BodyFrame.bareWeight(for: sex)).fat.max() ?? 0
+    }
+    check(near(Double(most(.male, muscle: 0.3, weight: 0.65)), Double(most(.male, muscle: 0.9, weight: 0.65)), 0.001), "a slight body and a muscular one with the same fat show as much of it")
+    check(most(.male, muscle: 0.5, weight: 0.45) < most(.male, muscle: 0.5, weight: 0.65) && most(.male, muscle: 0.5, weight: 0.65) < most(.male, muscle: 0.5, weight: 0.9), "more fat shows more")
+    check(most(.male, muscle: 0.7, weight: 0.28) == 0 && most(.male, muscle: 0.7, weight: 0.2) == 0, "a body with almost no fat shows none")
     let her = woman.sliders(BodyNumbers(kg: 75, fat: 35))
-    let herShape = BodyShape(mesh: mesh, sex: .female, muscle: her.muscle, weight: her.weight, bare: her.bare)
-    check((herShape.fat.max() ?? 0) > 0.6, "a woman at 35% shows fat as deep as a man's map does, got \(herShape.fat.max() ?? 0)")
+    check(near(Double(most(.female, muscle: her.muscle, weight: her.weight)), 0.65, 0.02), "a woman at 35% shows about two thirds of the scale, got \(most(.female, muscle: her.muscle, weight: her.weight))")
+    check(near(Double(shape.fat.max() ?? 0), 0.76, 0.02), "85 kg at 30% and 165 cm shows about three quarters of it, got \(shape.fat.max() ?? 0)")
+
+    // Where cloth is cut: the neckline is a plane, the head over it and the trunk under; an arm's
+    // place runs on from the shoulder to past the wrist with no gap where its weight ends.
+    for sex in [Sex.male, .female] {
+        let neck = mesh.neck[sex] ?? [], band = mesh.band[sex] ?? [], along = mesh.reach[sex] ?? [], sleeve = mesh.armT[sex] ?? []
+        let crown = (0..<mesh.count).max { band[$0] < band[$1] } ?? 0
+        let trunk = (0..<mesh.count).filter { band[$0] > 0.5 && band[$0] < 0.8 }
+        check(neck.count == mesh.count && neck[crown] > 0.08 && trunk.allSatisfy { neck[$0] < 0 }, "\(sex): the crown stands over the neckline, the trunk under it")
+        let ring = (0..<mesh.count).filter { abs(neck[$0]) < 0.004 && mesh.arm[$0] < 0.2 }
+        check(ring.count > 20 && ring.allSatisfy { band[$0] > 0.8 && band[$0] < 0.9 }, "\(sex): the neckline sits at the foot of the neck, \(ring.count) vertices on it")
+        check((0..<mesh.count).allSatisfy { sleeve[$0] < -0.75 || abs(sleeve[$0] - max(along[$0], -0.5)) < 1e-5 }, "\(sex): on the arm, both measures of it agree")
+        check((mesh.armShare[sex] ?? 0) > 0.24 && (mesh.armShare[sex] ?? 0) < 0.3 && (mesh.height[sex] ?? 0) > 15, "\(sex): an arm is about a quarter of the height")
+    }
+    let dressedAgain = BodyShape.dressed(shape.rest, normals: shape.normals, mesh: mesh, sex: .male)
+    var slid: Float = 0
+    for v in 0..<mesh.count {
+        let d = SIMD3(dressedAgain[v * 3] - shape.rest[v * 3], dressedAgain[v * 3 + 1] - shape.rest[v * 3 + 1], dressedAgain[v * 3 + 2] - shape.rest[v * 3 + 2])
+        let n = SIMD3(shape.normals[v * 3], shape.normals[v * 3 + 1], shape.normals[v * 3 + 2])
+        slid = max(slid, Rig.length(d - n * (d * n).sum()))
+    }
+    check(slid < 1e-3, "under cloth the skin moves in and out, never along itself: \(slid)")
 
     // The ink: five skins, a line that thins with the picture and never to a hair.
     check(BodyInk.tones.count == 5 && BodyInk(tone: 9, cutOut: true).skin == BodyInk.rgb(BodyInk.tones[4]) && BodyInk(tone: 0, cutOut: false).edge == nil, "five skin tones, the pale edge only when the body is cut out of the dark")

@@ -14,6 +14,7 @@ private struct BodyUniforms {
     var briefs: SIMD4<Float>
     var tee: SIMD4<Float>
     var jeans: SIMD4<Float>
+    var hems: SIMD4<Float>
 }
 
 private struct BodyPass {
@@ -29,6 +30,8 @@ struct BodyDrawing {
     var outfit: BodyOutfit
     /// The picture's height in points.
     var height: Float
+    /// How far the fat's dots have grown, 0 to 1: they grow in when the fat map is put on.
+    var dots: Float = 1
 }
 
 /// What every drawing of a body shares: the device, the pipelines, the depth states and the
@@ -100,14 +103,14 @@ final class BodyGPU {
               let eyes = mesh.eye.map({ Float($0 > 0 ? 1 : 0) }).withUnsafeBytes({ device.makeBuffer(bytes: $0.baseAddress!, length: $0.count) }) else { return nil }
         var cloth: [Sex: MTLBuffer] = [:]
         for sex in [Sex.male, .female] {
-            let band = mesh.band[sex] ?? [], along = mesh.armT[sex] ?? []
-            guard band.count == mesh.count, along.count == mesh.count else { return nil }
+            let band = mesh.band[sex] ?? [], along = mesh.reach[sex] ?? [], neck = mesh.neck[sex] ?? []
+            guard band.count == mesh.count, along.count == mesh.count, neck.count == mesh.count else { return nil }
             var values = [Float](repeating: 0, count: mesh.count * 4)
             for v in 0..<mesh.count {
                 values[v * 4] = band[v]
                 values[v * 4 + 1] = along[v]
                 values[v * 4 + 2] = mesh.arm[v]
-                values[v * 4 + 3] = mesh.head[v]
+                values[v * 4 + 3] = neck[v]
             }
             cloth[sex] = values.withUnsafeBytes { device.makeBuffer(bytes: $0.baseAddress!, length: $0.count) }
         }
@@ -170,13 +173,6 @@ final class BodyGPU {
         return simd_float4x4(columns: (SIMD4(c, 0, -s, 0), SIMD4(0, 1, 0, 0), SIMD4(s, 0, c, 0), SIMD4(0, 0, 0, 1)))
     }
 
-    #if DEBUG
-    /// `-bodymap.cw YES` draws with the other winding, in case a GPU sees the mesh inside out.
-    private static let frontFacing: MTLWinding = UserDefaults.standard.bool(forKey: "bodymap.cw") ? .clockwise : .counterClockwise
-    #else
-    private static let frontFacing = MTLWinding.counterClockwise
-    #endif
-
     /// One body into an encoder whose viewport is set: on Paper its shadow on the floor, then the
     /// body, its line, and in Glass the pale edge it is cut out with.
     func encode(_ encoder: MTLRenderCommandEncoder, _ drawing: BodyDrawing, camera: Camera, turned degrees: Float, pixelsTall: Float,
@@ -185,15 +181,19 @@ final class BodyGPU {
         // A point on screen in the mesh's units, and in pixels.
         let unit = 2 * camera.reach / max(drawing.height, 1), pixel = pixelsTall / max(drawing.height, 1)
         let line = BodyInk.line(height: drawing.height)
+        // A hem is as wide as the line around the body: half of it, in body heights and in arm lengths.
+        let tall = mesh.height[sex] ?? mesh.span, hem = 0.5 * line * unit / max(tall, 1e-3)
         var uniforms = BodyUniforms(
             viewProjection: camera.viewProjection, model: BodyGPU.turn(degrees), camera: SIMD4(camera.eye, 0),
-            look: SIMD4(drawing.outfit.code, sex == .female ? 1 : 0, 1, 0),
+            look: SIMD4(drawing.outfit.code, sex == .female ? 1 : 0, 1, drawing.dots),
             metrics: SIMD4(line * pixel, BodyInk.pitch(height: drawing.height) * pixel, drawing.height > 200 ? 1 : 0, BodyInk.lineBack),
             skin: SIMD4(ink.skin, 1), line: SIMD4(ink.line, 1), fat: SIMD4(ink.fat, 1),
-            briefs: SIMD4(ink.briefs, 1), tee: SIMD4(ink.tee, 1), jeans: SIMD4(ink.jeans, 1)
+            briefs: SIMD4(ink.briefs, 1), tee: SIMD4(ink.tee, 1), jeans: SIMD4(ink.jeans, 1),
+            hems: SIMD4(hem, hem / max(mesh.armShare[sex] ?? 0.27, 0.01), 0, 0)
         )
         let uniformsSize = MemoryLayout<BodyUniforms>.stride, passSize = MemoryLayout<BodyPass>.stride
-        encoder.setFrontFacing(BodyGPU.frontFacing)
+        // The mesh winds counter-clockwise seen from outside, as MakeHuman's does.
+        encoder.setFrontFacing(.counterClockwise)
         if ink.edge == nil {
             var place = SIMD4<Float>(mesh.span * 0.18, mesh.span * 0.065, mesh.feet + 0.02, 0)
             encoder.setRenderPipelineState(shadow)
@@ -258,6 +258,8 @@ final class BodyStageRenderer: NSObject, MTKViewDelegate {
     private var spin: Float = 0
     private var home: Float?
     private var dolls: [Doll?] = [nil, nil]
+    /// How far the fat's dots have grown: toward 1 while the fat map is on, toward 0 otherwise.
+    private var dots: Float = 0
     private var puffs: [Sex: [Float]] = [:]
     private var ring = 0
     private let inFlight = DispatchSemaphore(value: 3)
@@ -347,6 +349,8 @@ final class BodyStageRenderer: NSObject, MTKViewDelegate {
             yaw += spin * dt
             spin *= exp(-3.4 * dt)
         }
+        let grown: Float = outfit == .fat ? 1 : 0
+        dots = still ? grown : dots + (grown - dots) * min(1, dt * 9)
         let pose = still ? BodyMotion.held(director.move) : director.pose(at: t)
         let mesh = gpu.mesh, chest = mesh.id["chest"] ?? 0
         for i in dolls.indices {
@@ -377,7 +381,7 @@ final class BodyStageRenderer: NSObject, MTKViewDelegate {
         }
         let size = view.drawableSize, half = size.width / 2
         let camera = gpu.camera(aspect: Float(half / max(size.height, 1)))
-        let drawing = BodyDrawing(ink: ink, outfit: outfit, height: max(Float(view.bounds.height), 1))
+        let drawing = BodyDrawing(ink: ink, outfit: outfit, height: max(Float(view.bounds.height), 1), dots: dots)
         for i in dolls.indices {
             guard let doll = dolls[i] else { continue }
             encoder.setViewport(MTLViewport(originX: Double(i) * half, originY: 0, width: half, height: size.height, znear: 0, zfar: 1))

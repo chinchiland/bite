@@ -136,16 +136,19 @@ struct BodyPicture: Hashable {
     }
 }
 
-/// One still body: its picture once drawn, a flat figure where Metal is missing, nothing while it
-/// draws. A build no one reaches naturally is dimmed.
+/// One still body: its picture once drawn, a flat figure where Metal is missing. While a new
+/// picture is drawn the last one stays, so a weight stepped fast never blinks. A build no one
+/// reaches naturally is dimmed.
 struct BodyThumb: View {
     let picture: BodyPicture
     let studio: BodyStudio
     let bmi: Double
     var dim = false
 
+    @State private var last: UIImage?
+
     var body: some View {
-        let image = studio.images[picture]
+        let drawn = studio.images[picture], image = drawn ?? last
         ZStack {
             if let image {
                 Image(uiImage: image)
@@ -163,6 +166,10 @@ struct BodyThumb: View {
         .opacity(dim ? 0.35 : 1)
         .animation(.easeOut(duration: 0.25), value: image != nil)
         .accessibilityHidden(true)
+        .onAppear { last = drawn }
+        .onChange(of: drawn.map { ObjectIdentifier($0) }) { _, _ in
+            if let drawn { last = drawn }
+        }
     }
 }
 

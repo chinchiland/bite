@@ -56,8 +56,8 @@ struct Mat4 {
 struct Surface {
     var world = SIMD3<Float>(0, 0, 0)
     var normal = SIMD3<Float>(0, 0, 1)
-    /// Height at rest, place along the arm, weight on the arms, weight on the head.
-    var cloth = SIMD4<Float>(0, -1, 0, 0)
+    /// Height at rest, place along the arm of its side, weight on the arms, height over the neckline.
+    var cloth = SIMD4<Float>(0, 0, 0, -1)
     var fat: Float = 0
     var eye: Float = 0
 
@@ -157,8 +157,8 @@ final class Canvas {
 
 // MARK: The ink, as the app's shader draws it
 
-/// One pixel of a body. `pitch` is the dot grid's pitch in pixels; `hem` how far, in units of
-/// rest height and of arm length, half a line reaches.
+/// One pixel of a body. `pitch` is the dot grid's pitch in pixels; `hem` half a hem's width, in
+/// body heights and in arm lengths.
 func ink(_ s: Surface, at p: SIMD2<Float>, look: BodyInk, outfit: BodyOutfit, female: Bool, eye: SIMD3<Float>, pitch: Float, hem: SIMD2<Float>, detail: Float) -> SIMD4<Float> {
     func dot(_ a: SIMD3<Float>, _ b: SIMD3<Float>) -> Float { (a * b).sum() }
     func step(_ edge: Float, _ x: Float) -> Float { x > edge ? 1 : 0 }
@@ -171,21 +171,21 @@ func ink(_ s: Surface, at p: SIMD2<Float>, look: BodyInk, outfit: BodyOutfit, fe
     var n = Rig.unit(s.normal)
     if dot(n, v) < 0 { n = -n }
     let lit = step(BodyInk.terminator, dot(n, BodyInk.key))
-    let band = s.cloth.x, along = s.cloth.y, arm = s.cloth.z, head = s.cloth.w
+    let band = s.cloth.x, along = s.cloth.y, arm = s.cloth.z, neck = s.cloth.w
     var c = mix(BodyInk.shade(look.skin), look.skin, lit)
     var cover: Float = 0, hems: Float = 0
     if outfit == .clothes {
         let body = 1 - step(0.48, arm)
-        let torso = step(0.535, band) * body * (1 - step(0.55, head))
-        let sleeve = step(-0.75, along) * (1 - step(0.43, along))
+        let torso = step(0.535, band) * body * (1 - step(0, neck))
+        let sleeve = step(0.12, arm) * (1 - step(0.43, along))
         let tee = max(torso, sleeve)
         let jeans = within(0.04, 0.552, band) * body * (1 - tee)
         c = mix(c, mix(BodyInk.shade(look.tee) * SIMD3(1.04, 1.1, 1.14), look.tee, lit), tee)
         c = mix(c, mix(BodyInk.shade(look.jeans), look.jeans, lit), jeans)
         cover = max(tee, jeans)
         hems = max(line(band, 0.535, hem.x) * body, line(band, 0.04, hem.x) * body)
-        hems = max(hems, line(along, 0.43, hem.y) * step(-0.75, along))
-        hems = max(hems, line(head, 0.55, 0.025) * step(0.7, band) * body)
+        hems = max(hems, line(along, 0.43, hem.y) * step(0.5, arm))
+        hems = max(hems, line(neck, 0, hem.x) * step(0.7, band) * body)
     } else {
         let off = 1 - step(0.35, arm)
         cover = max(within(0.405, 0.548, band), (female ? 1 : 0) * within(0.664, 0.748, band)) * off
@@ -200,9 +200,10 @@ func ink(_ s: Surface, at p: SIMD2<Float>, look: BodyInk, outfit: BodyOutfit, fe
     }
     c = mix(c, look.line, hems)
     // The toes are too small for lines between them: there the contour fades and the outline alone draws the foot.
-    // And on a small picture a face is two eyes, never a mask of lines.
-    let face = 1 - (1 - detail) * smooth(0.5, 0.9, head)
-    c = mix(c, look.line, 1 - step(BodyInk.contour * smooth(0.012, 0.03, band) * face, abs(dot(n, v))))
+    // A hand keeps only its finest lines. And on a small picture a face is two eyes, never a mask of lines.
+    let face = 1 - (1 - detail) * smooth(0.01, 0.03, neck)
+    let hand = step(0.5, arm) * smooth(1.0, 1.1, along)
+    c = mix(c, look.line, 1 - step(BodyInk.contour * smooth(0.012, 0.03, band) * face * (1 - BodyInk.handFade * hand), abs(dot(n, v))))
     c = mix(c, look.line, step(0.5, s.eye))
     return SIMD4(c.x, c.y, c.z, 1)
 }
@@ -268,13 +269,13 @@ for (index, numbers) in bodies.enumerated() {
     // Turned about the upright line, then seen.
     let c = cos(yaw), s = sin(yaw)
     func turned(_ v: SIMD3<Float>) -> SIMD3<Float> { SIMD3(c * v.x + s * v.z, v.y, -s * v.x + c * v.z) }
-    let band = mesh.band[sex] ?? [], along = mesh.armT[sex] ?? []
+    let band = mesh.band[sex] ?? [], along = mesh.reach[sex] ?? [], neck = mesh.neck[sex] ?? []
     var surfaces = [Surface](), clip = [SIMD4<Float>]()
     surfaces.reserveCapacity(mesh.count)
     for v in 0..<mesh.count {
         let world = turned(SIMD3(positions[v * 3], positions[v * 3 + 1], positions[v * 3 + 2]))
         let normal = turned(SIMD3(normals[v * 3], normals[v * 3 + 1], normals[v * 3 + 2]))
-        surfaces.append(Surface(world: world, normal: normal, cloth: SIMD4(band[v], along[v], mesh.arm[v], mesh.head[v]), fat: shape.fat[v], eye: mesh.eye[v] > 0 ? 1 : 0))
+        surfaces.append(Surface(world: world, normal: normal, cloth: SIMD4(band[v], along[v], mesh.arm[v], neck[v]), fat: shape.fat[v], eye: mesh.eye[v] > 0 ? 1 : 0))
         clip.append(viewProjection.apply(SIMD4(world.x, world.y, world.z, 1)))
     }
     // The line is the body again, a little fatter, back faces only, and set back from the eye, so
@@ -306,7 +307,8 @@ for (index, numbers) in bodies.enumerated() {
             return SIMD4(0, 0, 0, fade * 0.16)
         }
     }
-    let hem = SIMD2(line / mesh.span, line / 5.6)
+    let tall = mesh.height[sex] ?? mesh.span
+    let hem = SIMD2(0.5 * line / tall, 0.5 * line / (tall * (mesh.armShare[sex] ?? 0.27)))
     canvas.draw(clip: clip, surfaces: surfaces, indices: mesh.indices, faces: .front, in: view) { s, p in
         ink(s, at: p, look: look, outfit: outfit, female: sex == .female, eye: eye, pitch: pitch, hem: hem, detail: shown > 200 ? 1 : 0)
     }

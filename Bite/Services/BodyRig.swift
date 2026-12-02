@@ -37,6 +37,15 @@ final class BodyMesh {
     /// them), so a sleeve meets the tee with no skin between.
     let band: [Sex: [Float]]
     let armT: [Sex: [Float]]
+    /// The same place along the arm of its side, for every vertex (shoulder 0, wrist 1): it has
+    /// no gap where the arm's weight ends, so a hem drawn from it has no crack there.
+    let reach: [Sex: [Float]]
+    /// How far over the neckline each vertex stands, in body heights. The neckline is a plane
+    /// through the skin that hangs half on the head, lower at the front, the way a collar sits.
+    let neck: [Sex: [Float]]
+    /// Each body's height at rest, and its arm from shoulder to wrist as a share of that height.
+    let height: [Sex: Float]
+    let armShare: [Sex: Float]
     let mid: Float
     let feet: Float
     /// Each vertex's neighbours along the mesh's edges: `near[nearFrom[v]..<nearFrom[v + 1]]`.
@@ -90,29 +99,57 @@ final class BodyMesh {
         let hands = ["hand", "fingers", "thumb"]
         let arm = weight(["upperarm", "lowerarm"] + hands)
         self.arm = arm
-        head = weight(["neck", "head"])
+        let head = weight(["neck", "head"])
+        self.head = head
         still = weight(["head", "neck", "foot", "shin", "lowerarm"] + hands)
 
-        var band: [Sex: [Float]] = [:], armT: [Sex: [Float]] = [:]
+        var band: [Sex: [Float]] = [:], armT: [Sex: [Float]] = [:], reach: [Sex: [Float]] = [:], neck: [Sex: [Float]] = [:]
+        var height: [Sex: Float] = [:], armShare: [Sex: Float] = [:]
         for sex in [Sex.male, .female] {
             let p = base[sex] ?? []
             var lo = Float.infinity, hi = -Float.infinity
             for v in 0..<n { lo = min(lo, p[v * 3 + 1]); hi = max(hi, p[v * 3 + 1]) }
-            band[sex] = (0..<n).map { (p[$0 * 3 + 1] - lo) / (hi - lo) }
+            let tall = max(hi - lo, 1e-3)
+            height[sex] = tall
+            band[sex] = (0..<n).map { (p[$0 * 3 + 1] - lo) / tall }
             let joints = BodyShape.joints(of: p, bones: bones)
-            var along = [Float](repeating: -1, count: n)
+            var along = [Float](repeating: -1, count: n), every = [Float](repeating: 0, count: n)
             for side in ["L", "R"] {
                 guard let s = id["upperarm.\(side)"], let w = id["hand.\(side)"] else { continue }
-                let axis = joints[w] - joints[s], length = (axis * axis).sum()
-                for v in 0..<n where arm[v] >= 0.12 && (p[v * 3] > 0) == (axis.x > 0) {
+                let axis = joints[w] - joints[s], length = max((axis * axis).sum(), 1e-6)
+                armShare[sex] = length.squareRoot() / tall
+                for v in 0..<n where (p[v * 3] > 0) == (axis.x > 0) {
                     let x = SIMD3(p[v * 3], p[v * 3 + 1], p[v * 3 + 2]) - joints[s]
-                    along[v] = max((x * axis).sum() / length, -0.5)
+                    every[v] = (x * axis).sum() / length
+                    if arm[v] >= 0.12 { along[v] = max(every[v], -0.5) }
                 }
             }
             armT[sex] = along
+            reach[sex] = every
+
+            // The neckline: a plane fitted to the ring of skin half on the head, front to back.
+            let ring = (0..<n).filter { abs(head[$0] - 0.55) < 0.12 && arm[$0] < 0.2 }
+            var y0: Float = 0, z0: Float = 0
+            for v in ring { y0 += p[v * 3 + 1]; z0 += p[v * 3 + 2] }
+            y0 /= Float(max(ring.count, 1))
+            z0 /= Float(max(ring.count, 1))
+            var across: Float = 0, rise: Float = 0
+            for v in ring {
+                let dz = p[v * 3 + 2] - z0
+                across += dz * dz
+                rise += dz * (p[v * 3 + 1] - y0)
+            }
+            let slope = min(max(across > 1e-6 ? rise / across : -0.25, -0.45), -0.1)
+            neck[sex] = ring.isEmpty
+                ? [Float](repeating: -1, count: n)
+                : (0..<n).map { ((p[$0 * 3 + 1] - y0) - slope * (p[$0 * 3 + 2] - z0)) / tall }
         }
         self.band = band
         self.armT = armT
+        self.reach = reach
+        self.neck = neck
+        self.height = height
+        self.armShare = armShare
         let male = base[.male] ?? []
         var lo = Float.infinity, hi = -Float.infinity
         for v in 0..<n { lo = min(lo, male[v * 3 + 1]); hi = max(hi, male[v * 3 + 1]) }
@@ -185,9 +222,10 @@ struct BodyShape {
     /// cloth. Empty on the small still bodies, which are never dressed.
     var dressed: [Float] = []
     var dressedNormals: [Float] = []
-    /// The fat under the skin, 0 to 1: how far the skin stands off the same body with almost none,
-    /// on the body's own scale. A woman's stands off about half as far as a man's at a like body
-    /// fat, so hers is read on a finer one.
+    /// The fat under the skin, 0 to 1: where this body carries it (how far the skin stands off the
+    /// same body with almost none, against its thickest part) times how much it carries (its
+    /// weight slider, which follows fat mass for the height). So two bodies with the same fat
+    /// show as much of it whatever their muscle, and a woman's reads on her own scale.
     var fat: [Float]
     /// How much each vertex swings with the body's movement: its fat, off the parts that don't jiggle.
     var jiggle: [Float]
@@ -210,8 +248,10 @@ struct BodyShape {
             return (d * d).sum().squareRoot()
         }
         jiggle = (0..<mesh.count).map { v in pow(min(max(off[v] / 0.55, 0), 1), 1.3) * min(max(1 - mesh.still[v], 0), 1) }
-        let full: Float = sex == .female ? 0.55 * 0.45 : 0.55
-        fat = off.map { min($0 / full, 1) }
+        // The thickest part is the 98th percentile, so one stray vertex never sets the scale.
+        let thickest = max(off.sorted()[Int(Float(max(off.count - 1, 0)) * 0.98)], 1e-4)
+        let amount = BodyShape.fatAmount(weight: weight, bare: bare)
+        fat = off.map { min($0 / thickest, 1) * amount }
         var hip: Float = 0, waist: Float = 0
         let band = mesh.band[sex] ?? []
         for v in 0..<mesh.count where mesh.arm[v] <= 0.2 {
@@ -237,14 +277,22 @@ struct BodyShape {
             )
         }
         if clothes {
-            dressed = BodyShape.dressed(rest, mesh: mesh, sex: sex)
+            dressed = BodyShape.dressed(rest, normals: normals, mesh: mesh, sex: sex)
             dressedNormals = BodyShape.normals(of: dressed, indices: mesh.indices)
         }
     }
 
+    /// How much fat a body carries, 0 with almost none (the bare weight slider) to 1 at the
+    /// slider's end, about 12 kg of fat for each square meter of height.
+    static func fatAmount(weight: Double, bare: Double) -> Float {
+        Float(min(max((weight - bare) / max(1 - bare, 0.01), 0), 1))
+    }
+
     /// The shape under a tee and jeans: each covered vertex drawn toward the middle of its
-    /// neighbours, a dozen times, which melts small forms and keeps the large ones.
-    static func dressed(_ rest: [Float], mesh: BodyMesh, sex: Sex) -> [Float] {
+    /// neighbours, a dozen times, which melts small forms and keeps the large ones. It moves in
+    /// and out along its own normal only: a vertex that slid along the skin would take its place
+    /// on the cloth with it, and every hem would wave.
+    static func dressed(_ rest: [Float], normals: [Float], mesh: BodyMesh, sex: Sex) -> [Float] {
         let cover = Rig.puffs(mesh, sex: sex).map { min($0 / 0.06, 1) }
         var p = rest, q = rest
         for _ in 0..<12 {
@@ -253,7 +301,8 @@ struct BodyShape {
                 guard to > from else { continue }
                 var sum = SIMD3<Float>(0, 0, 0)
                 for k in from..<to { let u = Int(mesh.near[k]) * 3; sum += SIMD3(p[u], p[u + 1], p[u + 2]) }
-                let here = SIMD3(p[v * 3], p[v * 3 + 1], p[v * 3 + 2]), moved = here + (sum / Float(to - from) - here) * (0.5 * cover[v])
+                let here = SIMD3(p[v * 3], p[v * 3 + 1], p[v * 3 + 2]), n = SIMD3(normals[v * 3], normals[v * 3 + 1], normals[v * 3 + 2])
+                let moved = here + n * (((sum / Float(to - from) - here) * n).sum() * 0.5 * cover[v])
                 q[v * 3] = moved.x; q[v * 3 + 1] = moved.y; q[v * 3 + 2] = moved.z
             }
             p = q
@@ -546,10 +595,11 @@ enum Rig {
 
     /// How far clothes stand off the skin: a tee about 1 cm, jeans a little less; underwear none.
     static func puffs(_ mesh: BodyMesh, sex: Sex) -> [Float] {
-        let band = mesh.band[sex] ?? [], armT = mesh.armT[sex] ?? []
+        let band = mesh.band[sex] ?? [], armT = mesh.armT[sex] ?? [], neck = mesh.neck[sex] ?? []
         func step(_ a: Float, _ b: Float, _ x: Float) -> Float { let t = min(max((x - a) / (b - a), 0), 1); return t * t * (3 - 2 * t) }
         return (0..<mesh.count).map { v in
-            let torso = step(0.525, 0.545, band[v]) * (1 - mesh.arm[v]) * (1 - step(0.4, 0.6, mesh.head[v]))
+            // The tee lies flat again a little under the neckline, so its collar is a line and never a ledge.
+            let torso = step(0.525, 0.545, band[v]) * (1 - mesh.arm[v]) * (1 - step(-0.02, -0.004, neck[v]))
             let sleeve: Float = armT[v] > -0.75 ? 1 - step(0.4, 0.46, armT[v]) : 0
             let jeans = step(0.03, 0.05, band[v]) * (1 - step(0.545, 0.56, band[v])) * (1 - mesh.arm[v])
             return max(torso, sleeve) * 0.1 + jeans * 0.06

@@ -79,8 +79,8 @@ jobs:
           }
 
           # Your body, drawn in ink: the stage in each outfit and move, the pickers, the time and
-          # what it takes, the chart, a woman, French, Spanish, Paper, a first visit, the plan's
-          # two bodies, and the same stage with the other winding.
+          # what it takes, the chart, a woman, French, Spanish, Paper, a first visit, a heavy
+          # body, and the plan's two bodies.
           MAN="-onboarded YES -screen body -bodymap.sex male -bodymap.height 165 -bodymap.now 85:30 -bodymap.goal 72:15"
           WOMAN="-onboarded YES -screen body -bodymap.sex female -bodymap.height 165 -bodymap.now 68:34 -bodymap.goal 60:25"
           shoot 150-body $MAN -bodymap.move stand
@@ -103,9 +103,12 @@ jobs:
           shoot 167-body-first -onboarded YES -screen body
           shoot 168-body-beyond -onboarded YES -screen body -bodymap.sex male -bodymap.height 165 -bodymap.now 85:12 -bodymap.goal 90:10 -bodymap.move flex
           shoot 169-body-gain -onboarded YES -screen body -bodymap.sex male -bodymap.height 178 -bodymap.now 64:11 -bodymap.goal 70:13 -bodymap.move stand -anchor goal
-          shoot 170-body-cw $MAN -bodymap.move stand -bodymap.cw YES
+          shoot 170-body-heavy -onboarded YES -screen body -bodymap.sex male -bodymap.height 182 -bodymap.now 113.5:38 -bodymap.goal 88:18 -bodymap.move stand
           shoot 171-plan -onboarded YES -screen fasting -fasting.weight 85 -body.sex male -body.age 30 -body.height 165 -body.activity light
           shoot 172-plan-3d -onboarded YES -screen fasting -fasting.weight 85 -body.sex male -body.age 30 -body.height 165 -body.activity light -fasting.body YES
+          shoot 173-body-woman-clothes $WOMAN -bodymap.outfit clothes -bodymap.move stand
+          shoot 174-body-paper-goal $MAN -bodymap.move stand -anchor goal -look paper
+          shoot 175-body-heavy-goal -onboarded YES -screen body -bodymap.sex male -bodymap.height 182 -bodymap.now 113.5:38 -bodymap.goal 88:18 -bodymap.move stand -anchor goal -AppleLanguages "(fr)" -AppleLocale fr_FR
 
       - uses: actions/upload-artifact@v4
         if: always()

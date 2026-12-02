@@ -237,6 +237,38 @@
         }
       }
     },
+    "%@ kcal a day over what you burn" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ kcal al día más de lo que quemas"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ kcal par jour de plus que ce que tu brûles"
+          }
+        }
+      }
+    },
+    "%@ kcal a day under what you burn" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ kcal al día menos de lo que quemas"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ kcal par jour de moins que ce que tu brûles"
+          }
+        }
+      }
+    },
     "%@ kcal burned" : {
       "localizations" : {
         "en" : {
@@ -2263,38 +2295,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Environ %1$@ kcal par jour sur %2$lld jours"
-          }
-        }
-      }
-    },
-    "About %@ kcal a day over what you burn" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Unas %@ kcal al día por encima de lo que quemas"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Environ %@ kcal par jour au-dessus de ce que tu brûles"
-          }
-        }
-      }
-    },
-    "About %@ kcal a day under what you burn" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Unas %@ kcal al día por debajo de lo que quemas"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Environ %@ kcal par jour sous ce que tu brûles"
           }
         }
       }

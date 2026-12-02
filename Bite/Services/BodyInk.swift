@@ -67,6 +67,8 @@ struct BodyInk {
     static let terminator: Float = 0.06
     /// A surface turned further from the eye than this is drawn as line.
     static let contour: Float = 0.17
+    /// Past the wrist that much of the line goes: fingers are too fine for all of it.
+    static let handFade: Float = 0.7
     /// The dots: none under this much fat, full size at that much, and how much of its cell a
     /// full dot fills. They never touch, so a belly stays a pattern and never a blot.
     static let dotFrom: Float = 0.1

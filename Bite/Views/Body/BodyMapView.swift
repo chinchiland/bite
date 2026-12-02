@@ -834,9 +834,9 @@ struct BodyMapView: View {
                 VStack(alignment: .leading, spacing: 10) {
                     need(MacroTile(macro: .protein), Text("\(proteinText(plan.proteinGrams)) of protein a day"))
                     if plan.kcalPerDay < 0 {
-                        need(SymbolTile(systemImage: "flame.fill", color: Theme.energy, glyph: Theme.energyDeep), Text("About \((-plan.kcalPerDay).kcalText) kcal a day under what you burn"))
+                        need(SymbolTile(systemImage: "flame.fill", color: Theme.energy, glyph: Theme.energyDeep), Text("\((-plan.kcalPerDay).kcalText) kcal a day under what you burn"))
                     } else if plan.kcalPerDay > 0 {
-                        need(SymbolTile(systemImage: "flame.fill", color: Theme.energy, glyph: Theme.energyDeep), Text("About \(plan.kcalPerDay.kcalText) kcal a day over what you burn"))
+                        need(SymbolTile(systemImage: "flame.fill", color: Theme.energy, glyph: Theme.energyDeep), Text("\(plan.kcalPerDay.kcalText) kcal a day over what you burn"))
                     }
                     need(SymbolTile(systemImage: "dumbbell.fill", color: Theme.ink, glyph: Theme.ink), Text("Lifting 2 to 4 times a week"))
                 }
@@ -854,12 +854,14 @@ struct BodyMapView: View {
         )
     }
 
-    /// What changes and how fast, in one line: a dot in its color, the kilos, the pace.
+    /// What changes and how fast, in one line: a dot in its color, the kilos, the pace. The dot
+    /// stands in a tile's width, so these words start where the needs' words do.
     private func changeRow(_ color: Color, _ what: Text, pace: Text?) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
             Circle()
                 .fill(color)
                 .frame(width: 9, height: 9)
+                .frame(width: 28)
                 .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 1 }
             what
                 .font(.ui(15, .medium))
@@ -897,8 +899,8 @@ struct BodyMapView: View {
         static let cell: CGFloat = 64
         static let gap: CGFloat = 2
         static let head: CGFloat = 22
-        static let row: CGFloat = 138
-        static let thumb = CGSize(width: 52, height: 112)
+        static let row: CGFloat = 124
+        static let thumb = CGSize(width: 46, height: 100)
 
         static func x(_ column: Int) -> CGFloat { CGFloat(column) * (cell + gap) + cell / 2 }
         static func y(_ row: Int) -> CGFloat { head + gap + CGFloat(row) * (Self.row + gap) + 4 + thumb.height / 2 }

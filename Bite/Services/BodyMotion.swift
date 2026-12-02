@@ -38,9 +38,10 @@ enum BodyMotion {
                 "thigh.L": SIMD3(-6, 4, -5), "shin.L": SIMD3(12, 0, 0), "foot.L": SIMD3(-6, 8, 4),
                 "thigh.R": SIMD3(1, -4, 7), "shin.R": SIMD3(2, 0, 0), "foot.R": SIMD3(-2, -6, -5),
             ],
-            left: Reach(bone: "root", at: SIMD3(0.4, -0.95, 0.55), pole: SIMD3(0.3, 0, -1), flank: .hip),
-            right: Reach(bone: "root", at: SIMD3(0.4, -0.9, 0.5), pole: SIMD3(0.3, 0, -1), flank: .hip),
-            grip: (0.32, 0.28)
+            // The hands hang a hand's width off the thighs: any nearer and the line fills the gap.
+            left: Reach(bone: "root", at: SIMD3(0.68, -0.95, 0.55), pole: SIMD3(0.3, 0, -1), flank: .hip),
+            right: Reach(bone: "root", at: SIMD3(0.68, -0.9, 0.5), pole: SIMD3(0.3, 0, -1), flank: .hip),
+            grip: (0.26, 0.22)
         ),
         // Hands on the hips, chest up, feet apart.
         "hips": Still(
@@ -100,8 +101,8 @@ enum BodyMotion {
                 "thigh.L": SIMD3(-24 * s, 0, -8), "shin.L": SIMD3(5 + 38 * pow(cl, 1.6), 0, 0), "foot.L": SIMD3(-10 * cl + 6 * max(0, -s), 0, 8),
                 "thigh.R": SIMD3(24 * s, 0, 8), "shin.R": SIMD3(5 + 38 * pow(cr, 1.6), 0, 0), "foot.R": SIMD3(-10 * cr + 6 * max(0, s), 0, -8),
             ],
-            left: Reach(bone: "root", at: SIMD3(0.4, -0.85, 0.5 - 1.1 * s), pole: SIMD3(0.2, 0, -1), flank: .hip),
-            right: Reach(bone: "root", at: SIMD3(0.4, -0.85, 0.5 + 1.1 * s), pole: SIMD3(0.2, 0, -1), flank: .hip),
+            left: Reach(bone: "root", at: SIMD3(0.68, -0.85, 0.5 - 1.1 * s), pole: SIMD3(0.2, 0, -1), flank: .hip),
+            right: Reach(bone: "root", at: SIMD3(0.68, -0.85, 0.5 + 1.1 * s), pole: SIMD3(0.2, 0, -1), flank: .hip),
             offset: SIMD3(0, 0.22 * (abs(cos(f)) - 0.5), 0),
             grip: (0.38, 0.38)
         )
