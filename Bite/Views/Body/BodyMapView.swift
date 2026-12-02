@@ -925,9 +925,13 @@ struct BodyMapView: View {
         return BodyNumbers(kg: lean / (1 - fat / 100), fat: fat)
     }
 
+    /// The chart's bodies, those of the columns it opens on first: they are the ones on screen,
+    /// and the rest are drawn while you look at them.
     private var chartPictures: [BodyPicture] {
-        rows.indices.flatMap { row in
-            columns.indices.map { column in picture(cellBody(row: row, column: column), Grid.thumb) }
+        let focus = focusColumn
+        let nearest = columns.indices.sorted { abs($0 - focus) < abs($1 - focus) }
+        return nearest.flatMap { column in
+            rows.indices.map { row in picture(cellBody(row: row, column: column), Grid.thumb) }
         }
     }
 
