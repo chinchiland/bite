@@ -77,12 +77,13 @@ enum BodyShader {
         return aa(x, lo) * (1.0 - aa(x, hi));
     }
 
-    // A line where x crosses t, half as wide either side as it is told: a hem. Its width is
+    // A line where x crosses t, reaching as far either side as it is told: a hem. Its width is
     // measured on the body, not on the screen, so it is the same in every triangle and thins
-    // where the cloth turns away, the way a drawn seam does.
-    static float hem(float x, float t, float half) {
+    // where the cloth turns away, the way a drawn seam does. (Metal keeps the word half for a
+    // type of its own.)
+    static float hem(float x, float t, float reach) {
         float w = max(fwidth(x), 1e-6) * 0.5;
-        return 1.0 - smoothstep(half - w, half + w, abs(x - t));
+        return 1.0 - smoothstep(reach - w, reach + w, abs(x - t));
     }
 
     static float spots(float2 p, float r) {
