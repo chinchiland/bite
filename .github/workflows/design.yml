@@ -109,6 +109,23 @@ jobs:
           shoot 173-body-woman-clothes $WOMAN -bodymap.outfit clothes -bodymap.move stand
           shoot 174-body-paper-goal $MAN -bodymap.move stand -anchor goal -look paper
           shoot 175-body-heavy-goal -onboarded YES -screen body -bodymap.sex male -bodymap.height 182 -bodymap.now 113.5:38 -bodymap.goal 88:18 -bodymap.move stand -anchor goal -AppleLanguages "(fr)" -AppleLocale fr_FR
+          shoot 176-body-fat-flex $MAN -bodymap.outfit fat -bodymap.move flex
+
+          # The first seconds, moving: the stage fades in, the goal grows out of the body of now,
+          # the dots grow; then the poses as Auto plays them.
+          film() {
+            name=$1; seconds=$2; shift 2
+            xcrun simctl terminate "$UDID" com.dylan.bite >/dev/null 2>&1 || true
+            xcrun simctl io "$UDID" recordVideo --codec=h264 --force "screenshots/$name.mp4" &
+            REC=$!
+            sleep 2
+            xcrun simctl launch "$UDID" com.dylan.bite -demo YES -health.asked YES "$@" -AppleLocale en_IE
+            sleep "$seconds"
+            kill -INT "$REC" || true
+            wait "$REC" || true
+          }
+          film 180-reveal 8 $MAN -bodymap.move stand
+          film 181-auto 16 $MAN -bodymap.move auto
 
       - uses: actions/upload-artifact@v4
         if: always()
