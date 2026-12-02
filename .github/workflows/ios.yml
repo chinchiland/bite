@@ -9,6 +9,8 @@ name: Build Bite
 
 on:
   push:
+    branches-ignore:
+      - body-ink
     # Words alone don't need a cloud Mac.
     paths-ignore:
       - '**.md'

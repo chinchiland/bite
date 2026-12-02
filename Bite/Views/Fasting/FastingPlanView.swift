@@ -80,6 +80,10 @@ struct FastingPlanView: View {
         _goalKg = State(initialValue: FastingModel.suggestedGoal(for: body))
         _weightTouched = State(initialValue: touched)
         _openSport = State(initialValue: open)
+        #if DEBUG
+        // `-fasting.body YES` opens the two bodies in 3D, for screenshots.
+        _showsBody = State(initialValue: defaults.bool(forKey: "fasting.body"))
+        #endif
     }
 
     private var cycle: FastingCycle {
@@ -157,11 +161,16 @@ struct FastingPlanView: View {
                 .roomBackground()
                 .navigationTitle("Plan a fast")
                 .sheet(isPresented: $showsBody) {
-                    // The day you look at, as what it changes: its fat and lean lost, applied to
-                    // the body you set there.
+                    // The plan's own two bodies, today's and the day you look at, drawn in 3D.
                     let plan = self.plan
-                    let lost = plan.projection.lost(by: shownDay(plan).day)
-                    BodyMapView(currentKg: you.weightKg, change: BodyChange(fatKg: -lost.fat, leanKg: -lost.lean))
+                    let start = plan.projection.start, shown = shownDay(plan)
+                    BodyMapView(currentKg: you.weightKg, preview: BodyPreview(
+                        sex: you.sex,
+                        heightCm: you.heightCm,
+                        now: BodyNumbers(kg: start.tissueKg, fat: 100 * start.fatKg / max(start.tissueKg, 1)),
+                        then: BodyNumbers(kg: shown.tissueKg, fat: 100 * shown.fatKg / max(shown.tissueKg, 1)),
+                        day: dayText(shown.day)
+                    ))
                 }
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {

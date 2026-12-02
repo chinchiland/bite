@@ -10,23 +10,26 @@ struct BuiltBody {
 }
 
 /// One still body to draw: its build as MakeHuman's two sliders, in steps of a 400th so that
-/// numbers a hair apart share a picture, its skin and its size in points.
+/// numbers a hair apart share a picture, its skin, whether it is cut out for the dark, and its
+/// size in points.
 struct BodyPicture: Hashable {
     let sex: Sex
     let muscle: Int
     let weight: Int
-    let tone: UInt32
+    let tone: Int
+    let cutOut: Bool
     let width: Int
     let height: Int
 
-    init(frame: BodyFrame, body: BodyNumbers, tone: UInt32, width: CGFloat, height: CGFloat) {
+    init(frame: BodyFrame, body: BodyNumbers, tone: Int, cutOut: Bool, size: CGSize) {
         let sliders = frame.sliders(body)
         sex = frame.sex
         muscle = Int((sliders.muscle * 400).rounded())
         weight = Int((sliders.weight * 400).rounded())
         self.tone = tone
-        self.width = Int(width.rounded())
-        self.height = Int(height.rounded())
+        self.cutOut = cutOut
+        width = Int(size.width.rounded())
+        height = Int(size.height.rounded())
     }
 }
 
@@ -96,7 +99,7 @@ struct BodyPicture: Hashable {
         guard let gpu, !stageBusy[index], let want = stageWanted[index], stage[index]?.key != want.key else { return }
         stageBusy[index] = true
         DispatchQueue.global(qos: .userInitiated).async {
-            let shape = BodyShape(mesh: gpu.mesh, sex: want.sex, muscle: want.muscle, weight: want.weight, bare: want.bare)
+            let shape = BodyShape(mesh: gpu.mesh, sex: want.sex, muscle: want.muscle, weight: want.weight, bare: want.bare, clothes: true)
             DispatchQueue.main.async {
                 self.stage[index] = BuiltBody(key: want.key, shape: shape)
                 self.stageBusy[index] = false
@@ -115,8 +118,8 @@ struct BodyPicture: Hashable {
         let scale = scale
         queue.async {
             if self.snapshotter == nil { self.snapshotter = BodySnapshotter(gpu: gpu) }
-            let shape = BodyShape(mesh: gpu.mesh, sex: next.sex, muscle: Double(next.muscle) / 400, weight: Double(next.weight) / 400, bare: nil)
-            let image = self.snapshotter?.image(of: shape, tone: next.tone, size: CGSize(width: next.width, height: next.height), scale: scale)
+            let shape = BodyShape(mesh: gpu.mesh, sex: next.sex, muscle: Double(next.muscle) / 400, weight: Double(next.weight) / 400, bare: BodyFrame.bareWeight(for: next.sex))
+            let image = self.snapshotter?.image(of: shape, ink: BodyInk(tone: next.tone, cutOut: next.cutOut), size: CGSize(width: next.width, height: next.height), scale: scale)
             DispatchQueue.main.async {
                 if let image { self.images[next] = image } else { self.failed.insert(next) }
                 self.drawing = false
@@ -164,12 +167,13 @@ struct BodyThumb: View {
 }
 
 /// The live stage in SwiftUI: an MTKView the renderer draws into, turned by a sideways drag (one
-/// up or down still scrolls the page) and faced front again by a double tap.
+/// up or down still scrolls the page) that coasts when the finger lets go, and faced front again
+/// by a double tap.
 struct BodyStageView: UIViewRepresentable {
     let gpu: BodyGPU
     let bodies: [BuiltBody?]
+    let ink: BodyInk
     let outfit: BodyOutfit
-    let tone: UInt32
     let move: BodyMove
     /// On screen, with the app in front.
     let running: Bool
@@ -206,15 +210,11 @@ struct BodyStageView: UIViewRepresentable {
     func updateUIView(_ view: MTKView, context: Context) {
         let coordinator = context.coordinator, renderer = coordinator.renderer
         coordinator.onTurn = onTurn
-        for (index, body) in bodies.enumerated() where index < coordinator.keys.count {
-            guard let body, coordinator.keys[index] != body.key else { continue }
-            renderer.set(body.shape, at: index)
-            coordinator.keys[index] = body.key
-        }
-        renderer.outfit = outfit
-        renderer.tone = tone
-        if renderer.director.move != move { renderer.director.set(move) }
         renderer.still = still
+        renderer.ink = ink
+        renderer.outfit = outfit
+        coordinator.show(bodies)
+        if renderer.director.move != move { renderer.director.set(move) }
         view.enableSetNeedsDisplay = still
         view.isPaused = still || !running
         if still { view.setNeedsDisplay() }
@@ -227,13 +227,34 @@ struct BodyStageView: UIViewRepresentable {
 
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         let renderer: BodyStageRenderer
-        var keys: [String?] = [nil, nil]
         var onTurn: () -> Void = {}
         weak var view: MTKView?
+        private var keys: [String?] = [nil, nil]
+        private var revealed = false
         private var from: Float = 0
 
         init(renderer: BodyStageRenderer) {
             self.renderer = renderer
+        }
+
+        /// The bodies the stage should show. The first time both stand ready, the goal grows out
+        /// of the body of now: the change, shown moving once. After that each body grows into
+        /// whatever replaces it.
+        func show(_ bodies: [BuiltBody?]) {
+            guard bodies.count == 2 else { return }
+            if !revealed {
+                guard let now = bodies[0], let goal = bodies[1] else { return }
+                renderer.set(now.shape, at: 0, over: 0)
+                renderer.set(goal.shape, at: 1, from: now.shape, over: 1.3, after: 0.45)
+                keys = [now.key, goal.key]
+                revealed = true
+                return
+            }
+            for (index, body) in bodies.enumerated() {
+                guard let body, keys[index] != body.key else { continue }
+                renderer.set(body.shape, at: index)
+                keys[index] = body.key
+            }
         }
 
         @objc func pan(_ pan: UIPanGestureRecognizer) {
@@ -242,16 +263,18 @@ struct BodyStageView: UIViewRepresentable {
                 from = renderer.yaw
             case .changed:
                 let dx = Float(pan.translation(in: pan.view).x)
-                renderer.turn(to: from + dx * 0.9, eased: false)
+                renderer.turn(to: from + dx * 0.9)
                 if abs(dx) > 8 { onTurn() }
-                if renderer.still { view?.setNeedsDisplay() }
+            case .ended:
+                renderer.coast(at: Float(pan.velocity(in: pan.view).x) * 0.9)
             default:
                 break
             }
+            if renderer.still { view?.setNeedsDisplay() }
         }
 
         @objc func faceFront(_ tap: UITapGestureRecognizer) {
-            renderer.turn(to: 0, eased: true)
+            renderer.faceFront()
             if renderer.still { view?.setNeedsDisplay() }
         }
 

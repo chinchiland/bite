@@ -2,7 +2,7 @@ import Foundation
 
 /// MakeHuman's CC0 body (makehumancommunity/makehuman), as tools/body/pack_body.py packs it into
 /// body.bin: the skin and the eyeballs at rest, a young man's and a young woman's shape, the nine
-/// muscle by weight targets of each, and a 20-bone skeleton with MakeHuman's own skin weights.
+/// muscle by weight targets of each, and a 30-bone skeleton with MakeHuman's own skin weights.
 /// Foundation only, so the tests run it on Linux.
 final class BodyMesh {
     struct Bone {
@@ -39,6 +39,9 @@ final class BodyMesh {
     let armT: [Sex: [Float]]
     let mid: Float
     let feet: Float
+    /// Each vertex's neighbours along the mesh's edges: `near[nearFrom[v]..<nearFrom[v + 1]]`.
+    let near: [UInt16]
+    let nearFrom: [Int32]
 
     /// Xcode copies a synchronized folder's resources to the bundle's top, or keeps the folder.
     static let shared: BodyMesh? = (Bundle.main.url(forResource: "body", withExtension: "bin")
@@ -77,16 +80,18 @@ final class BodyMesh {
         let id = Dictionary(uniqueKeysWithValues: bones.enumerated().map { ($1.name, $0) })
         self.id = id
 
-        let weight = { (names: [String]) -> [Float] in
-            let set = Set(names.compactMap { id[$0] })
+        // Weight on the bones whose name starts one of these ways.
+        let weight = { (starts: [String]) -> [Float] in
+            let set = Set(bones.indices.filter { i in starts.contains { bones[i].name.hasPrefix($0) } })
             var out = [Float](repeating: 0, count: n)
             for v in 0..<n { for k in 0..<4 where set.contains(Int(boneIndex[v * 4 + k])) { out[v] += Float(boneWeight[v * 4 + k]) / 255 } }
             return out
         }
-        let arm = weight(["upperarm.L", "lowerarm.L", "hand.L", "upperarm.R", "lowerarm.R", "hand.R"])
+        let hands = ["hand", "fingers", "thumb"]
+        let arm = weight(["upperarm", "lowerarm"] + hands)
         self.arm = arm
         head = weight(["neck", "head"])
-        still = weight(["head", "neck", "hand.L", "hand.R", "foot.L", "foot.R", "shin.L", "shin.R", "lowerarm.L", "lowerarm.R"])
+        still = weight(["head", "neck", "foot", "shin", "lowerarm"] + hands)
 
         var band: [Sex: [Float]] = [:], armT: [Sex: [Float]] = [:]
         for sex in [Sex.male, .female] {
@@ -113,6 +118,24 @@ final class BodyMesh {
         for v in 0..<n { lo = min(lo, male[v * 3 + 1]); hi = max(hi, male[v * 3 + 1]) }
         mid = (lo + hi) / 2
         feet = lo
+
+        var sets = [Set<UInt16>](repeating: [], count: n)
+        var corner = 0
+        while corner + 2 < indices.count {
+            let a = indices[corner], b = indices[corner + 1], c = indices[corner + 2]
+            sets[Int(a)].insert(b); sets[Int(a)].insert(c)
+            sets[Int(b)].insert(a); sets[Int(b)].insert(c)
+            sets[Int(c)].insert(a); sets[Int(c)].insert(b)
+            corner += 3
+        }
+        var near: [UInt16] = [], nearFrom: [Int32] = [0]
+        near.reserveCapacity(indices.count * 2)
+        for set in sets {
+            near.append(contentsOf: set.sorted())
+            nearFrom.append(Int32(near.count))
+        }
+        self.near = near
+        self.nearFrom = nearFrom
     }
 
     /// Little-endian reads, unaligned, the way the packer writes.
@@ -143,37 +166,52 @@ final class BodyMesh {
 }
 
 /// One body at rest, for MakeHuman's muscle and weight sliders (0 to 1, 0.5 the average body):
-/// its shape, its joints, its normals, and, when asked, the fat under its skin.
+/// its shape, its joints, its normals, the fat under its skin and the lines its hands fold about.
 struct BodyShape {
-    let sex: Sex
-    let rest: [Float]
-    let joints: [SIMD3<Float>]
-    let normals: [Float]
-    /// How far the skin stands off the same body with almost no fat; empty when not asked for.
-    let fat: [Float]
-    /// How much each vertex swings with the body's movement: its fat, off the parts that don't jiggle.
-    let jiggle: [Float]
-    /// How wide the body is at the hips and the waist, so hands rest beside it and never inside.
-    let hipWidth: Float
-    let waistWidth: Float
+    /// A hand at rest: the line across its knuckles (index finger to little finger), the way its
+    /// fingers point, and the way its thumb points.
+    struct Hand {
+        var across = SIMD3<Float>(1, 0, 0)
+        var along = SIMD3<Float>(0, -1, 0)
+        var thumb = SIMD3<Float>(0, -1, 0)
+    }
 
-    init(mesh: BodyMesh, sex: Sex, muscle: Double, weight: Double, bare: Double?) {
+    var sex: Sex
+    var rest: [Float]
+    var joints: [SIMD3<Float>]
+    var normals: [Float]
+    /// The same body as cloth hangs on it, and its normals: what a tee and jeans would hide (a
+    /// navel, a nipple, the lines between muscles) smoothed away under them, so cloth reads as
+    /// cloth. Empty on the small still bodies, which are never dressed.
+    var dressed: [Float] = []
+    var dressedNormals: [Float] = []
+    /// The fat under the skin, 0 to 1: how far the skin stands off the same body with almost none,
+    /// on the body's own scale. A woman's stands off about half as far as a man's at a like body
+    /// fat, so hers is read on a finer one.
+    var fat: [Float]
+    /// How much each vertex swings with the body's movement: its fat, off the parts that don't jiggle.
+    var jiggle: [Float]
+    /// How wide the body is at the hips and the waist, so hands rest beside it and never inside.
+    var hipWidth: Float
+    var waistWidth: Float
+    /// Left, then right.
+    var hands: [Hand]
+
+    init(mesh: BodyMesh, sex: Sex, muscle: Double, weight: Double, bare: Double, clothes: Bool = false) {
         self.sex = sex
         let rest = BodyShape.shape(mesh: mesh, sex: sex, muscle: muscle, weight: weight)
         self.rest = rest
-        joints = BodyShape.joints(of: rest, bones: mesh.bones)
+        let joints = BodyShape.joints(of: rest, bones: mesh.bones)
+        self.joints = joints
         normals = BodyShape.normals(of: rest, indices: mesh.indices)
-        var fat: [Float] = [], jiggle: [Float] = []
-        if let bare {
-            let thin = BodyShape.shape(mesh: mesh, sex: sex, muscle: muscle, weight: bare)
-            fat = (0..<mesh.count).map { v in
-                let d = SIMD3(rest[v * 3] - thin[v * 3], rest[v * 3 + 1] - thin[v * 3 + 1], rest[v * 3 + 2] - thin[v * 3 + 2])
-                return (d * d).sum().squareRoot()
-            }
-            jiggle = (0..<mesh.count).map { v in pow(min(max(fat[v] / 0.55, 0), 1), 1.3) * min(max(1 - mesh.still[v], 0), 1) }
+        let thin = BodyShape.shape(mesh: mesh, sex: sex, muscle: muscle, weight: bare)
+        let off = (0..<mesh.count).map { v -> Float in
+            let d = SIMD3(rest[v * 3] - thin[v * 3], rest[v * 3 + 1] - thin[v * 3 + 1], rest[v * 3 + 2] - thin[v * 3 + 2])
+            return (d * d).sum().squareRoot()
         }
-        self.fat = fat
-        self.jiggle = jiggle
+        jiggle = (0..<mesh.count).map { v in pow(min(max(off[v] / 0.55, 0), 1), 1.3) * min(max(1 - mesh.still[v], 0), 1) }
+        let full: Float = sex == .female ? 0.55 * 0.45 : 0.55
+        fat = off.map { min($0 / full, 1) }
         var hip: Float = 0, waist: Float = 0
         let band = mesh.band[sex] ?? []
         for v in 0..<mesh.count where mesh.arm[v] <= 0.2 {
@@ -183,6 +221,44 @@ struct BodyShape {
         }
         hipWidth = hip
         waistWidth = waist
+        hands = ["L", "R"].map { side in
+            guard let k1 = mesh.id["fingers1.\(side)"], let k2 = mesh.id["fingers2.\(side)"], let t1 = mesh.id["thumb1.\(side)"], let t2 = mesh.id["thumb2.\(side)"] else { return Hand() }
+            // The knuckles are packed index finger first, little finger last, a quarter each.
+            let row = mesh.bones[k1].joint, quarter = max(row.count / 4, 1)
+            func middle(_ ids: ArraySlice<Int>) -> SIMD3<Float> {
+                var sum = SIMD3<Float>(0, 0, 0)
+                for v in ids { sum += SIMD3(rest[v * 3], rest[v * 3 + 1], rest[v * 3 + 2]) }
+                return sum / Float(max(ids.count, 1))
+            }
+            return Hand(
+                across: Rig.unit(middle(row.suffix(quarter)) - middle(row.prefix(quarter))),
+                along: Rig.unit(joints[k2] - joints[k1]),
+                thumb: Rig.unit(joints[t2] - joints[t1])
+            )
+        }
+        if clothes {
+            dressed = BodyShape.dressed(rest, mesh: mesh, sex: sex)
+            dressedNormals = BodyShape.normals(of: dressed, indices: mesh.indices)
+        }
+    }
+
+    /// The shape under a tee and jeans: each covered vertex drawn toward the middle of its
+    /// neighbours, a dozen times, which melts small forms and keeps the large ones.
+    static func dressed(_ rest: [Float], mesh: BodyMesh, sex: Sex) -> [Float] {
+        let cover = Rig.puffs(mesh, sex: sex).map { min($0 / 0.06, 1) }
+        var p = rest, q = rest
+        for _ in 0..<12 {
+            for v in 0..<mesh.count where cover[v] > 0 {
+                let from = Int(mesh.nearFrom[v]), to = Int(mesh.nearFrom[v + 1])
+                guard to > from else { continue }
+                var sum = SIMD3<Float>(0, 0, 0)
+                for k in from..<to { let u = Int(mesh.near[k]) * 3; sum += SIMD3(p[u], p[u + 1], p[u + 2]) }
+                let here = SIMD3(p[v * 3], p[v * 3 + 1], p[v * 3 + 2]), moved = here + (sum / Float(to - from) - here) * (0.5 * cover[v])
+                q[v * 3] = moved.x; q[v * 3 + 1] = moved.y; q[v * 3 + 2] = moved.z
+            }
+            p = q
+        }
+        return p
     }
 
     /// The base shape plus the muscle by weight targets, mixed the way MakeHuman mixes its sliders.
@@ -235,6 +311,44 @@ struct BodyShape {
         }
         return out
     }
+
+    /// A body on its way from one to another: every number of `a` moved `t` of the way to `b`'s,
+    /// written over this one's, so a change that plays for half a second allocates nothing. The
+    /// normals come out a little short; skinning brings them back to length.
+    mutating func blend(_ a: BodyShape, _ b: BodyShape, _ t: Float) {
+        func mix(_ out: inout [Float], _ x: [Float], _ y: [Float]) {
+            guard x.count == y.count else { out = y; return }
+            if out.count != x.count { out = x }
+            out.withUnsafeMutableBufferPointer { o in
+                x.withUnsafeBufferPointer { p in
+                    y.withUnsafeBufferPointer { q in
+                        for i in 0..<o.count { o[i] = p[i] + (q[i] - p[i]) * t }
+                    }
+                }
+            }
+        }
+        sex = b.sex
+        mix(&rest, a.rest, b.rest)
+        mix(&normals, a.normals, b.normals)
+        mix(&dressed, a.dressed, b.dressed)
+        mix(&dressedNormals, a.dressedNormals, b.dressedNormals)
+        mix(&fat, a.fat, b.fat)
+        mix(&jiggle, a.jiggle, b.jiggle)
+        if a.joints.count == b.joints.count {
+            joints = zip(a.joints, b.joints).map { $0 + ($1 - $0) * t }
+        } else {
+            joints = b.joints
+        }
+        hipWidth = a.hipWidth + (b.hipWidth - a.hipWidth) * t
+        waistWidth = a.waistWidth + (b.waistWidth - a.waistWidth) * t
+        if a.hands.count == b.hands.count {
+            hands = zip(a.hands, b.hands).map { x, y in
+                Hand(across: Rig.unit(x.across + (y.across - x.across) * t), along: Rig.unit(x.along + (y.along - x.along) * t), thumb: Rig.unit(x.thumb + (y.thumb - x.thumb) * t))
+            }
+        } else {
+            hands = b.hands
+        }
+    }
 }
 
 /// A rotation and a translation.
@@ -261,11 +375,13 @@ struct Reach: Equatable {
 
 /// A pose: angles in degrees for the trunk, legs and hands, about x (a bone hanging down swings
 /// forward with a negative angle), y (twist) and z (toward the body's left is positive), each
-/// about the bone's head; each arm reaching for a target, or between two while a pose changes.
+/// about the bone's head; each arm reaching for a target, or between two while a pose changes;
+/// and how far each hand is closed, from 0, flat as the mesh has it, to 1, a fist.
 struct Pose {
     var angles: [String: SIMD3<Float>]
     var arms: [String: (from: Reach, to: Reach, k: Float)]
     var offset = SIMD3<Float>(0, 0, 0)
+    var grip: [String: Float] = [:]
 }
 
 enum Rig {
@@ -303,6 +419,16 @@ enum Rig {
         return ry * (rx * rz)
     }
 
+    /// A turn of so many degrees about a line.
+    static func turn(about line: SIMD3<Float>, degrees: Float) -> Mat3 {
+        let k = unit(line), a = degrees * .pi / 180, c = cos(a), s = sin(a), t = 1 - c
+        return Mat3(
+            x: SIMD3(t * k.x * k.x + c, t * k.x * k.y - s * k.z, t * k.x * k.z + s * k.y),
+            y: SIMD3(t * k.x * k.y + s * k.z, t * k.y * k.y + c, t * k.y * k.z - s * k.x),
+            z: SIMD3(t * k.x * k.z - s * k.y, t * k.y * k.z + s * k.x, t * k.z * k.z + c)
+        )
+    }
+
     /// The smallest rotation taking direction a to direction b.
     static func between(_ a: SIMD3<Float>, _ b: SIMD3<Float>) -> Mat3 {
         let a = unit(a), b = unit(b), c = min(max((a * b).sum(), -1), 1), axis = cross(a, b), s = length(axis)
@@ -338,6 +464,22 @@ enum Rig {
         return (m[parent].r.transposed * gu, gu.transposed * gl)
     }
 
+    /// How far each row of finger joints folds in a fist, knuckles first, in degrees.
+    static let fold: [Float] = [80, 96, 62]
+
+    /// A finger or thumb bone's turn for a hand closed so far. The four fingers fold as one about
+    /// the line across the knuckles; the thumb swings in front of the palm, then bends.
+    private static func close(_ name: String, side: String, _ hand: BodyShape.Hand, _ grip: Float) -> Mat3 {
+        let mirror: Float = side == "L" ? 1 : -1
+        if name.hasPrefix("fingers") {
+            let row = Int(name.dropFirst(7).prefix(1)) ?? 1
+            return turn(about: hand.across, degrees: mirror * fold[min(max(row, 1), 3) - 1] * grip)
+        }
+        let palm = unit(cross(hand.across, hand.along))
+        if name.hasPrefix("thumb1") { return turn(about: hand.along, degrees: mirror * 36 * grip) }
+        return turn(about: cross(palm, hand.thumb), degrees: -mirror * 62 * grip)
+    }
+
     /// Forward kinematics: one transform per bone; each turns about its own head at rest.
     static func pose(_ shape: BodyShape, _ mesh: BodyMesh, _ pose: Pose) -> [Affine] {
         var m = [Affine](repeating: .identity, count: mesh.bones.count)
@@ -350,6 +492,9 @@ enum Rig {
                 lower[side] = solved.lower
             } else if bone.name.hasPrefix("lowerarm"), let solved = lower[side] {
                 r = solved
+            } else if bone.name.hasPrefix("fingers") || bone.name.hasPrefix("thumb") {
+                let hand = shape.hands[side == "L" ? 0 : min(1, shape.hands.count - 1)]
+                r = close(bone.name, side: side, hand, pose.grip[side] ?? 0)
             } else {
                 r = rotation(pose.angles[bone.name] ?? SIMD3(0, 0, 0))
             }
@@ -360,15 +505,16 @@ enum Rig {
     }
 
     /// Skinning: positions and normals by the four bones of each vertex, then clothes standing off
-    /// the skin and the fat's swing.
+    /// the skin and the fat's swing. With `puff`, the body is the one cloth hangs on.
     static func skin(_ shape: BodyShape, _ mesh: BodyMesh, _ m: [Affine], puff: [Float]?, swing: SIMD3<Float>?, positions: UnsafeMutablePointer<Float>, normals: UnsafeMutablePointer<Float>) {
         // Twice a frame for every vertex, so everything is read through raw buffers: no copies,
         // no reference counting inside the loop.
         let swing = shape.jiggle.isEmpty ? nil : swing
         let none: [Float] = []
+        let clothed = puff != nil && shape.dressed.count == shape.rest.count && shape.dressedNormals.count == shape.normals.count
         m.withUnsafeBufferPointer { mats in
-            shape.rest.withUnsafeBufferPointer { rest in
-                shape.normals.withUnsafeBufferPointer { n0 in
+            (clothed ? shape.dressed : shape.rest).withUnsafeBufferPointer { rest in
+                (clothed ? shape.dressedNormals : shape.normals).withUnsafeBufferPointer { n0 in
                     mesh.boneIndex.withUnsafeBufferPointer { bones in
                         mesh.boneWeight.withUnsafeBufferPointer { weights in
                             (puff ?? none).withUnsafeBufferPointer { puffs in
@@ -403,43 +549,11 @@ enum Rig {
         let band = mesh.band[sex] ?? [], armT = mesh.armT[sex] ?? []
         func step(_ a: Float, _ b: Float, _ x: Float) -> Float { let t = min(max((x - a) / (b - a), 0), 1); return t * t * (3 - 2 * t) }
         return (0..<mesh.count).map { v in
-            let torso = step(0.525, 0.545, band[v]) * (1 - step(0.825, 0.845, band[v])) * (1 - mesh.arm[v]) * (1 - mesh.head[v])
+            let torso = step(0.525, 0.545, band[v]) * (1 - mesh.arm[v]) * (1 - step(0.4, 0.6, mesh.head[v]))
             let sleeve: Float = armT[v] > -0.75 ? 1 - step(0.4, 0.46, armT[v]) : 0
             let jeans = step(0.03, 0.05, band[v]) * (1 - step(0.545, 0.56, band[v])) * (1 - mesh.arm[v])
             return max(torso, sleeve) * 0.1 + jeans * 0.06
         }
-    }
-
-    /// Colours, linear: skin in its tone with a faint mottle and a touch of warmth over bone, eyes
-    /// looking ahead; or the fat under the skin as a map, thin in deep red to thick in yellow.
-    static func colours(_ shape: BodyShape, _ mesh: BodyMesh, tone: UInt32, fatMap: Bool) -> [Float] {
-        func linear(_ hex: UInt32) -> SIMD3<Float> {
-            SIMD3(pow(Float((hex >> 16) & 255) / 255, 2.2), pow(Float((hex >> 8) & 255) / 255, 2.2), pow(Float(hex & 255) / 255, 2.2))
-        }
-        let skin = linear(tone), sclera = linear(0xE6E0D6), iris = linear(0x463224), pupil = linear(0x0C0A09)
-        let ramp: [SIMD3<Float>] = [0x6E1A14, 0xB3301F, 0xE2672B, 0xF4AD3B, 0xFFE28E].map(linear)
-        let p = shape.rest
-        var centres: [UInt8: (SIMD3<Float>, Float)] = [:]
-        for v in 0..<mesh.count where mesh.eye[v] > 0 {
-            let c = centres[mesh.eye[v]] ?? (SIMD3(0, 0, 0), 0)
-            centres[mesh.eye[v]] = (c.0 + SIMD3(p[v * 3], p[v * 3 + 1], p[v * 3 + 2]), c.1 + 1)
-        }
-        var out = [Float](repeating: 0, count: mesh.count * 3)
-        for v in 0..<mesh.count {
-            var c: SIMD3<Float>
-            if fatMap, !shape.fat.isEmpty {
-                let x = min(shape.fat[v] / 0.55, 1) * Float(ramp.count - 1), i = min(Int(x), ramp.count - 2)
-                c = ramp[i] + (ramp[i + 1] - ramp[i]) * (x - Float(i))
-            } else if mesh.eye[v] > 0, let centre = centres[mesh.eye[v]] {
-                let d = SIMD3(p[v * 3], p[v * 3 + 1], p[v * 3 + 2]) - centre.0 / centre.1, z = d.z / max(length(d), 1e-6)
-                c = z > 0.955 ? pupil : z > 0.86 ? iris : sclera
-            } else {
-                let mottle = sin(p[v * 3] * 3.1 + p[v * 3 + 1] * 1.7) * sin(p[v * 3 + 2] * 2.3 - p[v * 3 + 1] * 2.9), warm = mesh.still[v] * 0.05
-                c = skin * SIMD3(1 + 0.035 * mottle + warm, 1 + 0.035 * mottle - warm * 0.6, 1 + 0.035 * mottle - warm)
-            }
-            out[v * 3] = c.x; out[v * 3 + 1] = c.y; out[v * 3 + 2] = c.z
-        }
-        return out
     }
 }
 

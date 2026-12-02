@@ -1,11 +1,14 @@
 /// The body's shaders, compiled the first time your body is drawn instead of at build time, so
 /// Bite builds on any Xcode, with or without its Metal toolchain.
 ///
-/// Lit like a studio shot: a warm key from the front left, a cool fill, two rims from behind and
-/// a sky above, tone mapped the way three.js's ACES filmic curve does it, so the app and the web
-/// page look alike. Clothes are painted from each vertex's rest height and its place along the
-/// arm, so hems stay crisp and level whatever the pose. Colors leave the shader in sRGB and
-/// premultiplied, the way the screen composites them, so the edges blend without a halo.
+/// The body is drawn in ink, the way a comic is (`BodyInk` has the look's numbers): two flat tones
+/// of skin split where the light stops, one line around every form, the fat printed over it in
+/// amber dots. Three passes make a picture. The body itself. Then the body again a little
+/// swollen, back faces only and set back from the eye: that is the line, and it shows around
+/// every form but never through a mouth or between toes. Then, in Glass, the body swollen further
+/// at the far end of depth: the pale edge the figure is cut out with. Colors are sRGB and leave
+/// the shader premultiplied, the way the screen composites them, so edges blend without a halo.
+/// tools/body/Preview/main.swift draws the same picture in software: keep the two alike.
 enum BodyShader {
     static let source = #"""
     #include <metal_stdlib>
@@ -14,94 +17,129 @@ enum BodyShader {
     struct BodyUniforms {
         float4x4 viewProjection;
         float4x4 model;
-        float4 camera;
-        float4 look;
+        float4 camera;     // the eye
+        float4 look;       // x what it wears (0 its fat in dots, 1 bare skin, 2 clothes), y a woman's top, z how solid
+        float4 metrics;    // x the line's width in pixels, y the dots' pitch in pixels, z 1 on the stage and 0 on a small picture, w how far the line sits behind the skin
+        float4 skin;
+        float4 line;
+        float4 fat;
+        float4 briefs;
+        float4 tee;
+        float4 jeans;
+    };
+
+    struct BodyPass {
+        float4 color;      // what a flat pass is filled with
+        float4 shape;      // x how far the body is swollen along its normals, y 1 at the far end of depth, z 1 set back from the eye
     };
 
     struct BodyOut {
         float4 position [[position]];
         float3 world;
         float3 normal;
-        float3 color;
-        float4 cloth;
+        float4 cloth;      // height at rest, place along the arm, weight on the arms, weight on the head
+        float2 marks;      // fat, eye
     };
 
     vertex BodyOut bodyVertex(uint vid [[vertex_id]],
                               const device packed_float3 *positions [[buffer(0)]],
                               const device packed_float3 *normals [[buffer(1)]],
-                              const device packed_float3 *colors [[buffer(2)]],
+                              const device float *fat [[buffer(2)]],
                               const device float4 *cloth [[buffer(3)]],
-                              constant BodyUniforms &u [[buffer(4)]]) {
+                              constant BodyUniforms &u [[buffer(4)]],
+                              const device float *eyes [[buffer(5)]],
+                              constant BodyPass &pass [[buffer(6)]]) {
         BodyOut out;
-        float4 world = u.model * float4(float3(positions[vid]), 1.0);
+        float3 n = float3(normals[vid]);
+        float4 world = u.model * float4(float3(positions[vid]) + n * pass.shape.x, 1.0);
         out.position = u.viewProjection * world;
+        if (pass.shape.z > 0.5) {
+            float3 back = world.xyz + normalize(world.xyz - u.camera.xyz) * u.metrics.w;
+            float4 behind = u.viewProjection * float4(back, 1.0);
+            out.position.z = behind.z / behind.w * out.position.w;
+        }
+        if (pass.shape.y > 0.5) out.position.z = 0.9999 * out.position.w;
         out.world = world.xyz;
-        out.normal = (u.model * float4(float3(normals[vid]), 0.0)).xyz;
-        out.color = float3(colors[vid]);
+        out.normal = (u.model * float4(n, 0.0)).xyz;
         out.cloth = cloth[vid];
+        out.marks = float2(fat[vid], eyes[vid]);
         return out;
     }
 
+    // A step that is always a pixel wide, so flat shapes have clean edges at any size.
+    static float aa(float x, float t) {
+        float w = max(fwidth(x), 1e-5);
+        return smoothstep(t - w, t + w, x);
+    }
+
     static float within(float lo, float hi, float x) {
-        float w = max(fwidth(x) * 0.8, 0.0004);
-        return smoothstep(lo - w, lo + w, x) * (1.0 - smoothstep(hi - w, hi + w, x));
+        return aa(x, lo) * (1.0 - aa(x, hi));
     }
 
-    static float3 aces(float3 color) {
-        const float3x3 input = float3x3(float3(0.59719, 0.07600, 0.02840), float3(0.35458, 0.90834, 0.13383), float3(0.04823, 0.01566, 0.83777));
-        const float3x3 output = float3x3(float3(1.60475, -0.10208, -0.00327), float3(-0.53108, 1.10813, -0.07276), float3(-0.07367, -0.00605, 1.07602));
-        color = input * (color * (0.92 / 0.6));
-        color = (color * (color + 0.0245786) - 0.000090537) / (color * (0.983729 * color + 0.4329510) + 0.238081);
-        return saturate(output * color);
+    // A line as wide as the body's own where x crosses t: a hem.
+    static float hem(float x, float t, float pixels) {
+        float w = max(fwidth(x), 1e-5);
+        return 1.0 - smoothstep(0.5 * pixels * w - w, 0.5 * pixels * w + w, abs(x - t));
     }
 
-    static float3 encode(float3 c) {
-        return select(1.055 * pow(c, float3(1.0 / 2.4)) - 0.055, c * 12.92, c <= 0.0031308);
+    static float spots(float2 p, float r) {
+        float2 g = fract(p) - 0.5;
+        float w = max(fwidth(p.x), 1e-4) * 0.75;
+        return (1.0 - smoothstep(r - w, r + w, length(g))) * step(0.02, r);
+    }
+
+    static float3 shade(float3 c) {
+        return c * float3(0.87, 0.79, 0.77);
     }
 
     fragment float4 bodyFragment(BodyOut in [[stage_in]], constant BodyUniforms &u [[buffer(0)]]) {
-        float3 albedo = in.color;
-        float roughness = 0.55;
-        float band = in.cloth.x, along = in.cloth.y, arm = in.cloth.z, head = in.cloth.w;
-        float cloth = 0.0, rough = 0.0;
-        float3 fabric = float3(0.0);
-        if (u.look.x < 0.5) {
-            cloth = max(within(0.405, 0.548, band), u.look.y * within(0.664, 0.748, band)) * (1.0 - smoothstep(0.28, 0.42, arm));
-            fabric = float3(0.022, 0.025, 0.031) * cloth;
-            rough = 0.93 * cloth;
-        } else if (u.look.x < 1.5) {
-            float wa = max(fwidth(along) * 0.8, 0.0006);
-            float torso = within(0.535, 0.835, band) * (1.0 - smoothstep(0.35, 0.6, arm)) * (1.0 - smoothstep(0.45, 0.65, head));
-            float sleeve = step(-0.75, along) * (1.0 - smoothstep(0.43 - wa, 0.43 + wa, along));
-            float tee = max(torso, sleeve);
-            float jeans = within(0.04, 0.552, band) * (1.0 - smoothstep(0.35, 0.6, arm)) * (1.0 - tee);
-            float shoe = 1.0 - smoothstep(0.032, 0.036, band);
-            fabric = tee * float3(0.52, 0.5, 0.47) + jeans * float3(0.03, 0.055, 0.12) + shoe * float3(0.74, 0.73, 0.7);
-            cloth = saturate(tee + jeans + shoe);
-            rough = tee * 0.96 + jeans * 0.84 + shoe * 0.6;
-        }
-        if (cloth > 0.0001) {
-            albedo = mix(albedo, fabric / cloth, cloth);
-            roughness = mix(roughness, rough / cloth, cloth);
-        }
-
-        float3 n = normalize(in.normal), v = normalize(u.camera.xyz - in.world);
+        const float3 key = normalize(float3(-6.0, 8.0, 7.0));
+        float3 v = normalize(u.camera.xyz - in.world);
+        float3 n = normalize(in.normal);
         if (dot(n, v) < 0.0) n = -n;
-        float3 color = albedo * mix(float3(0.10, 0.08, 0.07), float3(1.0, 0.93, 0.87), n.y * 0.5 + 0.5) * 0.36;
-        const float3 directions[4] = { normalize(float3(-6, 8, 7)), normalize(float3(8, 1, 6)), normalize(float3(4, 6, -8)), normalize(float3(-7, 4, -6)) };
-        const float3 lights[4] = { float3(1.0, 0.94, 0.88) * 2.0, float3(0.81, 0.86, 1.0) * 0.32, float3(1.0, 0.82, 0.63) * 1.5, float3(0.66, 0.77, 1.0) * 0.85 };
-        float shininess = max(2.0 / max(pow(roughness, 4.0), 0.0005) - 2.0, 1.0);
-        for (int i = 0; i < 4; i++) {
-            float3 l = directions[i], h = normalize(l + v);
-            float lambert = max(dot(n, l), 0.0);
-            float specular = 0.04 * pow(max(dot(n, h), 0.0), shininess) * (shininess + 8.0) / 25.13;
-            color += lights[i] * lambert * (albedo + specular);
+        float lit = aa(dot(n, key), \#(BodyInk.terminator));
+        float band = in.cloth.x, along = in.cloth.y, arm = in.cloth.z, head = in.cloth.w;
+        float3 c = mix(shade(u.skin.rgb), u.skin.rgb, lit);
+        float cover = 0.0, hems = 0.0;
+        if (u.look.x > 1.5) {
+            float body = 1.0 - aa(arm, 0.48);
+            float torso = aa(band, 0.535) * body * (1.0 - aa(head, 0.55));
+            float sleeve = step(-0.75, along) * (1.0 - aa(along, 0.43));
+            float tee = max(torso, sleeve);
+            float jeans = within(0.04, 0.552, band) * body * (1.0 - tee);
+            c = mix(c, mix(shade(u.tee.rgb) * float3(1.04, 1.1, 1.14), u.tee.rgb, lit), tee);
+            c = mix(c, mix(shade(u.jeans.rgb), u.jeans.rgb, lit), jeans);
+            cover = max(tee, jeans);
+            hems = max(hem(band, 0.535, u.metrics.x), hem(band, 0.04, u.metrics.x)) * body;
+            hems = max(hems, hem(along, 0.43, u.metrics.x) * step(-0.75, along));
+            hems = max(hems, hem(head, 0.55, u.metrics.x) * aa(band, 0.7) * body);
+        } else {
+            float off = 1.0 - aa(arm, 0.35);
+            cover = max(within(0.405, 0.548, band), u.look.y * within(0.664, 0.748, band)) * off;
+            c = mix(c, mix(u.briefs.rgb * 0.8, u.briefs.rgb, lit), cover);
         }
-        color += float3(0.0070, 0.0024, 0.0015);
-        color = encode(aces(color));
-        return float4(color * u.look.z, u.look.z);
+        if (u.look.x < 0.5) {
+            // The fat, printed: a grid of dots turned 45 degrees, each as big as the fat under it.
+            float2 g = in.position.xy / u.metrics.y;
+            float2 q = float2(g.x - g.y, g.x + g.y) * 0.7071;
+            float r = \#(BodyInk.dotSize) * sqrt(smoothstep(\#(BodyInk.dotFrom), \#(BodyInk.dotFull), in.marks.x));
+            c = mix(c, u.fat.rgb, spots(q, r) * (1.0 - cover));
+        }
+        c = mix(c, u.line.rgb, hems);
+        // A form turning away from the eye is drawn as line. The toes are too small for lines
+        // between them, and on a small picture a face is two eyes, never a mask of lines.
+        float face = 1.0 - (1.0 - u.metrics.z) * smoothstep(0.5, 0.9, head);
+        float turn = \#(BodyInk.contour) * smoothstep(0.012, 0.03, band) * face;
+        c = mix(c, u.line.rgb, (1.0 - aa(abs(dot(n, v)), turn)) * step(0.001, turn));
+        c = mix(c, u.line.rgb, step(0.5, in.marks.y));
+        return float4(c * u.look.z, u.look.z);
     }
 
+    fragment float4 flatFragment(BodyOut in [[stage_in]], constant BodyUniforms &u [[buffer(0)]], constant BodyPass &pass [[buffer(1)]]) {
+        return float4(pass.color.rgb * u.look.z, u.look.z);
+    }
+
+    // On Paper, a soft shadow on the floor under the feet: a quad with a round fade.
     struct ShadowOut {
         float4 position [[position]];
         float2 uv;
@@ -117,7 +155,7 @@ enum BodyShader {
     }
 
     fragment float4 shadowFragment(ShadowOut in [[stage_in]], constant BodyUniforms &u [[buffer(0)]]) {
-        float a = (1.0 - smoothstep(0.0, 1.0, length(in.uv))) * 0.55 * u.look.z;
+        float a = (1.0 - smoothstep(0.0, 1.0, length(in.uv))) * 0.16 * u.look.z;
         return float4(0.0, 0.0, 0.0, a);
     }
     """#

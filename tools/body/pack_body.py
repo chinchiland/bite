@@ -5,10 +5,13 @@ makehuman/data): python3 tools/body/pack_body.py <makehuman data folder> Bite/Re
 It reads 3dobjs/base.obj, rigs/default.mhskel, rigs/default_weights.mhw and the young targets in
 targets/macrodetails.
 
-The skin is the body group and the eyeballs, in MakeHuman's rest pose. A reduced skeleton of 20
+The skin is the body group and the eyeballs, in MakeHuman's rest pose. A reduced skeleton of 30
 bones poses it: every MakeHuman bone folds into the nearest kept ancestor, each vertex keeps its four
 strongest bones, and each bone's head is the centre of a joint group of helper vertices, packed as
-vertices too so every shape moves them.
+vertices too so every shape moves them. The four fingers of a hand share three bones, one a row of
+joints, so a hand closes like a mitten: such a bone's joint vertices are packed index finger first
+and little finger last, eight each, and the line from the first eight to the last eight is the
+axis the row folds about. The thumb has two bones of its own.
 
 Layout (little endian): 'BODY', u32 N, u32 T, f32 height span; f32[N*3] male base, f32[N*3] female
 base; 18 x (f32 scale, i16[N*3]) universal deltas (male then female, muscle min/avg/max x weight
@@ -21,7 +24,8 @@ import sys, struct, os, array, json
 raw, out = sys.argv[1], sys.argv[2]
 SKIN = {'body', 'helper-l-eye', 'helper-r-eye'}
 
-# The kept bones, parent first; each names the MakeHuman bone whose head is its head.
+# The kept bones, parent first; each names the MakeHuman bone whose head is its head, or the bones
+# whose heads it stands between.
 BONES = [
     ('root', None, 'root'),
     ('thigh.L', 'root', 'upperleg01.L'), ('shin.L', 'thigh.L', 'lowerleg01.L'), ('foot.L', 'shin.L', 'foot.L'),
@@ -31,7 +35,15 @@ BONES = [
     ('clavicle.R', 'chest', 'clavicle.R'), ('upperarm.R', 'clavicle.R', 'upperarm01.R'), ('lowerarm.R', 'upperarm.R', 'lowerarm01.R'), ('hand.R', 'lowerarm.R', 'wrist.R'),
     ('neck', 'chest', 'neck01'), ('head', 'neck', 'head'),
 ]
-KEEP_AT = {mh: name for name, _, mh in BONES}
+for side in ('L', 'R'):
+    for row in (1, 2, 3):
+        BONES.append((f'fingers{row}.{side}', f'fingers{row - 1}.{side}' if row > 1 else f'hand.{side}', [f'finger{n}-{row}.{side}' for n in (2, 3, 4, 5)]))
+    BONES.append((f'thumb1.{side}', f'hand.{side}', f'finger1-1.{side}'))
+    BONES.append((f'thumb2.{side}', f'thumb1.{side}', f'finger1-2.{side}'))
+KEEP_AT = {}
+for name, _, heads in BONES:
+    for m in ([heads] if isinstance(heads, str) else heads):
+        KEEP_AT[m] = name
 FOLD = {'pelvis.L': 'root', 'pelvis.R': 'root', 'spine04': 'spineLow', 'spine02': 'spineMid', 'breast.L': 'chest', 'breast.R': 'chest',
         'shoulder01.L': 'clavicle.L', 'shoulder01.R': 'clavicle.R', 'upperarm02.L': 'upperarm.L', 'upperarm02.R': 'upperarm.R',
         'lowerarm02.L': 'lowerarm.L', 'lowerarm02.R': 'lowerarm.R', 'upperleg02.L': 'thigh.L', 'upperleg02.R': 'thigh.R',
@@ -64,7 +76,7 @@ def kept(name):
     return 'root'
 
 
-joint_groups = [skel['joints'][mh[m]['head']] for _, _, m in BONES]
+joint_groups = [[i for m in ([heads] if isinstance(heads, str) else heads) for i in skel['joints'][mh[m]['head']]] for _, _, heads in BONES]
 used = sorted({i for _, idx in faces for i in idx} | {i for g in joint_groups for i in g})
 remap = {v: k for k, v in enumerate(used)}
 N = len(used)

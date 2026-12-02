@@ -1176,17 +1176,25 @@ do {
     let plan = man.plan(from: now, to: BodyNumbers(kg: 72, fat: 15))
     check(plan.months > 5 && plan.months < 7.5, "85 kg at 30% to 72 kg at 15%: about 6 months, got \(plan.months)")
     check(plan.fatChange < -14 && plan.leanChange > 1, "it loses about 15 kg of fat and adds a little lean")
+    check(plan.proteinGrams == 135 && plan.kcalPerDay == -600, "that change asks for 135 g of protein and 600 kcal under a day, got \(plan.proteinGrams) and \(plan.kcalPerDay)")
+    let bulk = man.plan(from: BodyNumbers(kg: 60, fat: 10), to: BodyNumbers(kg: 64, fat: 10))
+    check(bulk.kcalPerDay == 350 && bulk.fatPerWeek == 0.3, "a goal with more fat eats about 350 kcal over, 300 g of fat a week, got \(bulk.kcalPerDay)")
+    check(man.plan(from: BodyNumbers(kg: 70, fat: 15), to: BodyNumbers(kg: 71, fat: 10.5 / 0.71)).kcalPerDay == 250, "muscle alone asks for a small surplus")
+    check(man.plan(from: now, to: now).kcalPerDay == 0, "the same body asks for nothing")
+    check(man.firstGoal(from: now) == BodyNumbers(kg: 70, fat: 15), "a first goal keeps your lean mass at 15%, got \(man.firstGoal(from: now))")
+    check(man.firstGoal(from: BodyNumbers(kg: 70, fat: 12)) == BodyNumbers(kg: 72, fat: 12), "a lean body's first goal is 2 kg more at the same fat")
     check(near(man.tape(waist: 100, neck: 40, hips: 0) ?? 0, 27.8, 0.3), "a 100 cm waist and a 40 cm neck at 165 cm: about 28% fat")
     check(man.tape(waist: 38, neck: 40, hips: 0) == nil, "a waist narrower than the neck reads as nothing")
     let sliders = man.sliders(now)
     check(sliders.muscle > 0.75 && sliders.muscle < 0.9 && sliders.weight > 0.75 && sliders.weight < 0.9, "a muscular body with some fat sits high on both of MakeHuman's sliders")
     let woman = BodyFrame(sex: .female, heightCm: 165)
     check(woman.fatRange(kg: 60).lowerBound >= 12, "a woman's body fat never goes under 12%")
+    check(woman.firstGoal(from: BodyNumbers(kg: 70, fat: 32)) == BodyNumbers(kg: 62, fat: 23), "a woman's first goal sits at 23%, got \(woman.firstGoal(from: BodyNumbers(kg: 70, fat: 32)))")
 
     // The body itself: MakeHuman's mesh and skeleton, posed and skinned.
     let data = try Data(contentsOf: root.appendingPathComponent("Bite/Resources/Body/body.bin"))
     let mesh = try BodyMesh(data: data)
-    check(mesh.count == 13676 && mesh.bones.count == 20 && mesh.indices.count == 27036 * 3, "the packed body: 13,676 vertices, 27,036 triangles, 20 bones")
+    check(mesh.count == 13900 && mesh.bones.count == 30 && mesh.indices.count == 27036 * 3, "the packed body: 13,900 vertices, 27,036 triangles, 30 bones, got \(mesh.count) and \(mesh.bones.count)")
     let shape = BodyShape(mesh: mesh, sex: .male, muscle: sliders.muscle, weight: sliders.weight, bare: sliders.bare)
     let m = Rig.pose(shape, mesh, BodyMotion.still)
     func at(_ name: String, _ m: [Affine]) -> SIMD3<Float> { let i = mesh.id[name]!; return m[i].apply(shape.joints[i]) }
@@ -1206,6 +1214,49 @@ do {
     let raised = Rig.pose(shape, mesh, director.pose(at: 12, breathing: false))
     check(at("hand.L", raised).y > shoulder.y, "flexing, the fists come up above the shoulders")
     check(!shape.fat.isEmpty && (shape.fat.max() ?? 0) > 0.2, "the fat map finds fat under the skin")
+
+    // Hands that close: flat as the mesh has them, a fist at 1, the fingers folding to the palm.
+    func distance(_ a: SIMD3<Float>, _ b: SIMD3<Float>) -> Float { Rig.length(a - b) }
+    let flat = Rig.pose(shape, mesh, Pose(angles: [:], arms: [:])), fist = Rig.pose(shape, mesh, Pose(angles: [:], arms: [:], grip: ["L": 1, "R": 1]))
+    let palm = at("hand.L", flat), tipFlat = at("fingers3.L", flat), tipFist = at("fingers3.L", fist)
+    check(distance(tipFist, palm) < distance(tipFlat, palm) * 0.75, "a fist brings the fingers in: \(distance(tipFist, palm)) from the wrist, \(distance(tipFlat, palm)) flat")
+    check(tipFist.x < tipFlat.x - 0.1, "at rest the palms face the thighs, and the fingers fold toward them: \(tipFlat.x) to \(tipFist.x)")
+    let rightFist = at("fingers3.R", fist)
+    check(abs(rightFist.x + tipFist.x) < 0.08 && abs(rightFist.y - tipFist.y) < 0.08 && abs(rightFist.z - tipFist.z) < 0.08, "the right hand closes as the left one's mirror")
+    check(distance(at("thumb2.L", fist), at("fingers2.L", fist)) < distance(at("thumb2.L", flat), at("fingers2.L", flat)), "the thumb comes over the fingers")
+    check(distance(at("fingers3.L", raised), at("hand.L", raised)) < distance(tipFlat, palm) * 0.75, "flexing, the hands are fists")
+
+    // A body that changes is drawn on its way: every number between the two.
+    let leaner = man.sliders(BodyNumbers(kg: 70, fat: 15))
+    let goal = BodyShape(mesh: mesh, sex: .male, muscle: leaner.muscle, weight: leaner.weight, bare: leaner.bare)
+    var between = shape
+    between.blend(shape, goal, 0.5)
+    let widest = (0..<mesh.count * 3).max { abs(shape.rest[$0] - goal.rest[$0]) < abs(shape.rest[$1] - goal.rest[$1]) } ?? 0
+    check(abs(shape.rest[widest] - goal.rest[widest]) > 0.2 && near(Double(between.rest[widest]), Double(shape.rest[widest] + goal.rest[widest]) / 2, 0.001), "halfway between two bodies, the skin is halfway")
+    check(between.hipWidth < shape.hipWidth && between.hipWidth > goal.hipWidth && between.joints.count == shape.joints.count, "and so are the hips")
+    between.blend(shape, goal, 1)
+    let apart = zip(between.rest, goal.rest).map { abs($0 - $1) }.max() ?? 1
+    check(apart < 1e-4 && between.fat.count == goal.fat.count, "at the end it is the new body, to a hair: \(apart)")
+
+    // Under a tee and jeans the small forms melt; the head, never covered, keeps every vertex.
+    let clothed = BodyShape(mesh: mesh, sex: .male, muscle: sliders.muscle, weight: sliders.weight, bare: sliders.bare, clothes: true)
+    var moved = 0, faceMoved = 0
+    for v in 0..<mesh.count where clothed.dressed.count == clothed.rest.count {
+        let d = distance(SIMD3(clothed.dressed[v * 3], clothed.dressed[v * 3 + 1], clothed.dressed[v * 3 + 2]), SIMD3(clothed.rest[v * 3], clothed.rest[v * 3 + 1], clothed.rest[v * 3 + 2]))
+        if d > 0.01 { moved += 1; if mesh.head[v] > 0.9 { faceMoved += 1 } }
+    }
+    check(moved > 1000 && faceMoved == 0 && shape.dressed.isEmpty, "cloth smooths the \(moved) vertices it covers and none of the face")
+
+    // A woman's fat stands off her body about half as far, so it is read on her own scale.
+    let her = woman.sliders(BodyNumbers(kg: 75, fat: 35))
+    let herShape = BodyShape(mesh: mesh, sex: .female, muscle: her.muscle, weight: her.weight, bare: her.bare)
+    check((herShape.fat.max() ?? 0) > 0.6, "a woman at 35% shows fat as deep as a man's map does, got \(herShape.fat.max() ?? 0)")
+
+    // The ink: five skins, a line that thins with the picture and never to a hair.
+    check(BodyInk.tones.count == 5 && BodyInk(tone: 9, cutOut: true).skin == BodyInk.rgb(BodyInk.tones[4]) && BodyInk(tone: 0, cutOut: false).edge == nil, "five skin tones, the pale edge only when the body is cut out of the dark")
+    check(near(Double(BodyInk.line(height: 380)), 1.1, 0.01) && BodyInk.line(height: 112) == 0.8 && BodyInk.pitch(height: 380) > BodyInk.line(height: 380) * 3, "the line is 1.1 pt on the stage and 0.8 pt on a small body")
+    check(Set(BodyOutfit.allCases.map(\.code)).count == 3, "each outfit has its own number for the shader")
+    check(near(Double(BodyInk.edge(height: 380)), 2.89, 0.01) && BodyInk.edge(height: 112) == 1.3, "the pale edge is about 3 pt on the stage and 1.3 pt on a small body")
 } catch {
     check(false, "the packed body loads: \(error)")
 }

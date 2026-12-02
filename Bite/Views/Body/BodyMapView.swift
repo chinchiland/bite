@@ -1,45 +1,60 @@
 import SwiftUI
 
-/// From the fasting plan: what its day would change, in fat and in lean, so the goal here is the
-/// body of that day.
-struct BodyChange: Equatable {
-    var fatKg: Double
-    var leanKg: Double
+/// From the fasting plan: the two bodies it compares, today's and the one on the day it shows.
+/// They are looked at here, never kept: your own body and goal stay as you set them.
+struct BodyPreview: Equatable {
+    var sex: Sex
+    var heightCm: Double
+    var now: BodyNumbers
+    var then: BodyNumbers
+    /// The day's name, as the plan writes it.
+    var day: String
 }
 
-/// What your body screen keeps between visits, as JSON under `bodymap`.
+/// What your body screen keeps between visits, as JSON.
 struct BodyMapSettings: Codable, Equatable {
+    static let key = "bodymap2"
+
     var sex: String
     var heightCm: Double
     var now: BodyNumbers
     var goal: BodyNumbers
-    var outfit: String
-    var move: String
-    var tone: Int
-    var waist: Double
-    var neck: Double
-    var hips: Double
-    /// You typed your own tape measures, so they are no longer the example's.
-    var taped: Bool
+    var outfit = BodyOutfit.fat.rawValue
+    var move = BodyMove.auto.rawValue
+    var tone = 1
+    /// Your tape measures, in cm, once you have typed them.
+    var waist: Double?
+    var neck: Double?
+    var hips: Double?
     /// You turned the bodies once: the hint has done its job.
-    var turned: Bool
+    var turned = false
     /// You set your weight here: your weighings no longer move it.
-    var weightTouched: Bool
+    var weightTouched = false
 
     var frame: BodyFrame { BodyFrame(sex: Sex(rawValue: sex) ?? .female, heightCm: heightCm) }
 
     /// Both bodies kept inside what a human can be.
     mutating func settle() {
         heightCm = min(max(heightCm.rounded(), 140), 210)
-        tone = min(max(tone, 0), BodyTone.all.count - 1)
+        tone = min(max(tone, 0), BodyInk.tones.count - 1)
         now = frame.settle(now, goal: false)
         goal = frame.settle(goal, goal: true)
     }
 
+    static func load() -> BodyMapSettings? {
+        UserDefaults.standard.string(forKey: key)
+            .flatMap { $0.data(using: .utf8) }
+            .flatMap { try? JSONDecoder().decode(BodyMapSettings.self, from: $0) }
+    }
+
+    func save() {
+        guard let data = try? JSONEncoder().encode(self), let text = String(data: data, encoding: .utf8) else { return }
+        UserDefaults.standard.set(text, forKey: BodyMapSettings.key)
+    }
+
     /// The first visit: your numbers from the goal calculator and your weighings, your body fat
-    /// estimated from them (Deurenberg), and a goal of the same muscle, leaner: eight points of
-    /// body fat off, down to a lean but easy to keep 10% for a man and 18% for a woman, or a few
-    /// kilos of muscle more when you are that lean already.
+    /// estimated from them (Deurenberg), and a first goal to look at: the muscle you have at an
+    /// athletic body fat.
     static func fresh(currentKg: Double?) -> BodyMapSettings {
         let defaults = UserDefaults.standard
         let sex = Sex(rawValue: defaults.string(forKey: "body.sex") ?? "") ?? .female
@@ -47,76 +62,70 @@ struct BodyMapSettings: Codable, Equatable {
         let kg = currentKg ?? (defaults.object(forKey: "body.weight") != nil ? defaults.double(forKey: "body.weight") : (sex == .male ? 80 : 65))
         let age = defaults.object(forKey: "body.age") != nil ? defaults.integer(forKey: "body.age") : 30
         let you = FastingBody(sex: sex, age: age, heightCm: height, weightKg: kg, moving: .usual(for: .light))
-        let now = BodyNumbers(kg: kg, fat: (you.fatShare * 100).rounded())
-        let leanest: Double = sex == .male ? 10 : 18, fat = max(now.fat - 8, leanest)
-        let goal = fat < now.fat - 1
-            ? BodyNumbers(kg: now.leanKg / (1 - fat / 100), fat: fat)
-            : BodyNumbers(kg: kg + 3, fat: now.fat)
-        var settings = BodyMapSettings(
-            sex: sex.rawValue, heightCm: height, now: now, goal: goal,
-            outfit: BodyOutfit.body.rawValue, move: BodyMove.auto.rawValue, tone: 1,
-            waist: sex == .male ? 100 : 80, neck: sex == .male ? 40 : 33, hips: 100,
-            taped: false, turned: false, weightTouched: false
-        )
+        let frame = BodyFrame(sex: sex, heightCm: height)
+        let now = frame.settle(BodyNumbers(kg: kg, fat: (you.fatShare * 100).rounded()), goal: false)
+        var settings = BodyMapSettings(sex: sex.rawValue, heightCm: height, now: now, goal: frame.firstGoal(from: now))
         settings.settle()
         return settings
     }
 }
 
-/// Your body: you now beside the body you want, moving on a lit stage, each made of two numbers,
-/// a weight and a body fat. You pick yourself from bodies at your weight and the goal the same
-/// way, and it says how long the change takes naturally. Under them, every body at your height,
-/// muscle down and fat across. It shows a build, never a picture of you, and it says so.
+/// Your body: you now beside the body you want, drawn in ink and moving on one stage, each made
+/// of two numbers, a weight and a body fat. The fat is printed on the body in amber dots, so the
+/// change shows before a word is read. You pick yourself from bodies at your weight and the goal
+/// the same way; it says how long the change takes naturally and what it takes. Under them,
+/// every body at your height, muscle down and fat across. It shows a build, never a picture of
+/// you, and it says so.
 struct BodyMapView: View {
     /// Your weight now: the trend of your weighings.
     let currentKg: Double?
-    /// Opened from the fasting plan: the goal is the body of the day it shows.
-    var change: BodyChange?
+    /// Opened from the fasting plan: only the stage, with the plan's two bodies.
+    var preview: BodyPreview?
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.displayScale) private var displayScale
-    @AppStorage("bodymap") private var stored = ""
+    @Environment(\.colorScheme) private var scheme
 
     @State private var map: BodyMapSettings
     @State private var studio = BodyStudio()
     @State private var stageOnScreen = true
-    @State private var frameOpen = false
+    @State private var frameOpen: Bool
     @State private var tapeOpen: Bool
+    @State private var methodOpen: Bool
     /// A body in the chart became the goal.
     @State private var chosen = 0
 
     private static let lineupSize = CGSize(width: 58, height: 125)
-    private static let ramp: [UInt32] = [0x6E1A14, 0xB3301F, 0xE2672B, 0xF4AD3B, 0xFFE28E]
 
-    init(currentKg: Double?, change: BodyChange? = nil) {
+    init(currentKg: Double?, preview: BodyPreview? = nil) {
         self.currentKg = currentKg
-        self.change = change
+        self.preview = preview
         let defaults = UserDefaults.standard
         #if DEBUG
         // A screenshot that sets the screen up starts from a first visit, whatever the shot before kept.
-        let staged = defaults.volatileDomain(forName: UserDefaults.argumentDomain).keys.contains { $0.hasPrefix("bodymap") && $0 != "bodymap" }
-        let tape = defaults.bool(forKey: "bodymap.tape")
+        let staged = defaults.volatileDomain(forName: UserDefaults.argumentDomain).keys.contains { $0.hasPrefix("bodymap") && $0 != BodyMapSettings.key }
+        let open = (frame: defaults.bool(forKey: "bodymap.frame"), tape: defaults.bool(forKey: "bodymap.tape"), method: defaults.bool(forKey: "bodymap.method"))
         #else
-        let staged = false, tape = false
+        let staged = false, open = (frame: false, tape: false, method: false)
         #endif
-        var map = (staged ? nil : defaults.string(forKey: "bodymap"))
-            .flatMap { $0.data(using: .utf8) }
-            .flatMap { try? JSONDecoder().decode(BodyMapSettings.self, from: $0) }
-            ?? BodyMapSettings.fresh(currentKg: currentKg)
+        var map = (staged ? nil : BodyMapSettings.load()) ?? BodyMapSettings.fresh(currentKg: currentKg)
         // Your weighings move you here, until you set your weight yourself.
         if let currentKg, !map.weightTouched, abs(currentKg - map.now.kg) >= 0.25 {
             map.now.kg = currentKg
         }
-        if let change {
-            let fat = max(map.now.fatKg + change.fatKg, 0.5), lean = max(map.now.leanKg + change.leanKg, 1)
-            map.goal = BodyNumbers(kg: fat + lean, fat: 100 * fat / (fat + lean))
+        if let preview {
+            map.sex = preview.sex.rawValue
+            map.heightCm = preview.heightCm
+            map.now = preview.now
+            map.goal = preview.then
         }
         #if DEBUG
         // `-bodymap.now 85:30` and `-bodymap.goal 72:15` (kilos and body fat), `-bodymap.sex`,
-        // `-bodymap.height`, `-bodymap.outfit body|clothes|fat`, `-bodymap.move auto|stand|walk|strike|flex`,
-        // `-bodymap.tone 0...4` and `-bodymap.tape YES` set the screen up for screenshots.
+        // `-bodymap.height`, `-bodymap.outfit fat|body|clothes`, `-bodymap.move auto|stand|walk|strike|flex`,
+        // `-bodymap.tone 0...4`, `-bodymap.waist 100`, `-bodymap.neck 40`, and `-bodymap.frame`,
+        // `-bodymap.tape`, `-bodymap.method YES` to open a fold, set the screen up for screenshots.
         func numbers(_ key: String) -> BodyNumbers? {
             let parts = (defaults.string(forKey: key) ?? "").split(separator: ":").compactMap { Double($0) }
             return parts.count == 2 ? BodyNumbers(kg: parts[0], fat: parts[1]) : nil
@@ -131,10 +140,14 @@ struct BodyMapView: View {
         if let outfit = defaults.string(forKey: "bodymap.outfit") { map.outfit = outfit }
         if let move = defaults.string(forKey: "bodymap.move") { map.move = move }
         if defaults.object(forKey: "bodymap.tone") != nil { map.tone = defaults.integer(forKey: "bodymap.tone") }
+        if defaults.object(forKey: "bodymap.waist") != nil { map.waist = defaults.double(forKey: "bodymap.waist") }
+        if defaults.object(forKey: "bodymap.neck") != nil { map.neck = defaults.double(forKey: "bodymap.neck") }
         #endif
         map.settle()
         _map = State(initialValue: map)
-        _tapeOpen = State(initialValue: tape)
+        _frameOpen = State(initialValue: open.frame)
+        _tapeOpen = State(initialValue: open.tape)
+        _methodOpen = State(initialValue: open.method)
     }
 
     private enum Which {
@@ -148,9 +161,10 @@ struct BodyMapView: View {
     private var frame: BodyFrame { map.frame }
     private var sex: Sex { frame.sex }
     private var female: Bool { sex == .female }
-    private var outfit: BodyOutfit { BodyOutfit(rawValue: map.outfit) ?? .body }
+    private var outfit: BodyOutfit { BodyOutfit(rawValue: map.outfit) ?? .fat }
     private var move: BodyMove { BodyMove(rawValue: map.move) ?? .auto }
-    private var tone: UInt32 { BodyTone.all[min(max(map.tone, 0), BodyTone.all.count - 1)] }
+    private var glass: Bool { scheme == .dark }
+    private var ink: BodyInk { BodyInk(tone: map.tone, cutOut: glass) }
     private var heightText: String { "\(Int(map.heightCm)) " + "cm" }
 
     var body: some View {
@@ -161,18 +175,20 @@ struct BodyMapView: View {
                         stagePane
                             .glassGroup()
                             .id(Anchor.stage)
-                        bodyPane(.now)
-                            .glassGroup(after: 30)
-                            .id(Anchor.now)
-                        bodyPane(.goal)
-                            .glassGroup(after: 30)
-                            .id(Anchor.goal)
-                        chartPane(reader)
-                            .glassGroup(after: 30)
-                            .id(Anchor.chart)
-                        smallPrint
-                            .padding(.top, 18)
-                            .id(Anchor.bottom)
+                        if preview == nil {
+                            bodyPane(.now)
+                                .glassGroup(after: 30)
+                                .id(Anchor.now)
+                            bodyPane(.goal)
+                                .glassGroup(after: 30)
+                                .id(Anchor.goal)
+                            chartPane(reader)
+                                .glassGroup(after: 30)
+                                .id(Anchor.chart)
+                            method
+                                .padding(.top, 14)
+                                .id(Anchor.bottom)
+                        }
                     }
                     .padding(.horizontal, Theme.margin)
                     .padding(.top, 8)
@@ -196,15 +212,14 @@ struct BodyMapView: View {
                     request()
                 }
                 .onChange(of: map) { _, settings in
-                    if let data = try? JSONEncoder().encode(settings), let text = String(data: data, encoding: .utf8) {
-                        stored = text
-                    }
+                    keep(settings)
                     request()
                 }
+                .onChange(of: scheme) { _, _ in request() }
                 .onChange(of: studio.phase) { _, _ in request() }
                 // Your weighings can arrive after the screen opens.
                 .onChange(of: currentKg) { _, kilograms in
-                    guard let kilograms, !map.weightTouched else { return }
+                    guard let kilograms, !map.weightTouched, preview == nil else { return }
                     update { $0.now.kg = kilograms }
                 }
                 .sensoryFeedback(Feel.click, trigger: chosen)
@@ -234,12 +249,31 @@ struct BodyMapView: View {
         if next != map { map = next }
     }
 
+    /// What is kept for next time. A fast's day is only looked at: there, how the bodies are
+    /// drawn is kept and your own numbers stay as they were.
+    private func keep(_ settings: BodyMapSettings) {
+        guard preview != nil else {
+            settings.save()
+            return
+        }
+        var mine = BodyMapSettings.load() ?? BodyMapSettings.fresh(currentKg: currentKg)
+        mine.outfit = settings.outfit
+        mine.move = settings.move
+        mine.tone = settings.tone
+        mine.turned = settings.turned
+        mine.save()
+    }
+
     private func numbers(_ which: Which) -> BodyNumbers {
         which == .now ? map.now : map.goal
     }
 
     private func percentText(_ percent: Double) -> String {
         (percent / 100).formatted(.percent.precision(.fractionLength(0)))
+    }
+
+    private func signedWeight(_ kilos: Double) -> String {
+        (kilos < 0 ? "−" : "+") + abs(kilos).weightText
     }
 
     private func bmi(_ body: BodyNumbers) -> Double {
@@ -250,6 +284,7 @@ struct BodyMapView: View {
     private func request() {
         let frame = self.frame
         studio.show([(stageKey(map.now), frame, map.now), (stageKey(map.goal), frame, map.goal)])
+        guard preview == nil else { return }
         studio.want(lineupPictures(map.now), in: .now)
         studio.want(lineupPictures(map.goal), in: .goal)
         studio.want(chartPictures, in: .chart)
@@ -260,44 +295,48 @@ struct BodyMapView: View {
         return "\(map.sex)|\(Int((sliders.muscle * 1000).rounded()))|\(Int((sliders.weight * 1000).rounded()))"
     }
 
+    private func picture(_ body: BodyNumbers, _ size: CGSize) -> BodyPicture {
+        BodyPicture(frame: frame, body: body, tone: map.tone, cutOut: glass, size: size)
+    }
+
     // MARK: The stage
 
     private var stagePane: some View {
         VStack(alignment: .leading, spacing: 14) {
-            frameRow
+            if preview == nil { frameRow }
             stage
             stageLabels
-            key
         }
     }
 
-    /// Sex and height in one line, a tap to change them, and the skin tones beside it.
+    /// Your sex, height and skin in one line, a tap to change them.
     private var frameRow: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 8) {
-                Button {
-                    withAnimation(Motion.respond) { frameOpen.toggle() }
-                } label: {
-                    HStack(spacing: 8) {
-                        Text(verbatim: "\(sex.title) · \(heightText)")
-                            .font(.ui(15))
-                            .monospacedDigit()
-                            .foregroundStyle(Theme.secondary)
-                            .lineLimit(1)
-                        Image(systemName: "chevron.down")
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(Theme.tertiary)
-                            .rotationEffect(.degrees(frameOpen ? 180 : 0))
-                    }
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
+            Button {
+                withAnimation(Motion.respond) { frameOpen.toggle() }
+            } label: {
+                HStack(spacing: 8) {
+                    Circle()
+                        .fill(Color(hex: BodyInk.tones[map.tone]))
+                        .overlay { Circle().strokeBorder(Theme.ink.opacity(0.25), lineWidth: 1) }
+                        .frame(width: 14, height: 14)
+                    Text(verbatim: "\(sex.title) · \(heightText)")
+                        .font(.ui(15))
+                        .monospacedDigit()
+                        .foregroundStyle(Theme.secondary)
+                        .lineLimit(1)
+                    Spacer(minLength: 4)
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Theme.tertiary)
+                        .rotationEffect(.degrees(frameOpen ? 180 : 0))
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel(Text("Sex and height"))
-                .accessibilityValue(Text(verbatim: "\(sex.title), \(heightText)"))
-                Spacer(minLength: 4)
-                tones
+                .frame(minHeight: 30)
+                .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
+            .accessibilityLabel(Text("Sex, height and skin"))
+            .accessibilityValue(Text(verbatim: "\(sex.title), \(heightText)"))
             if frameOpen {
                 VStack(spacing: 0) {
                     Picker("Sex", selection: sexBinding) {
@@ -324,6 +363,15 @@ struct BodyMapView: View {
                     }
                     .frame(minHeight: 54)
                     .overlay(alignment: .top) { Rectangle().fill(Theme.hairline).frame(height: 1) }
+                    HStack(spacing: 0) {
+                        Text("Skin")
+                            .font(.ui(16))
+                            .foregroundStyle(Theme.ink)
+                        Spacer(minLength: 8)
+                        tones
+                    }
+                    .frame(minHeight: 54)
+                    .overlay(alignment: .top) { Rectangle().fill(Theme.hairline).frame(height: 1) }
                 }
                 .transition(.opacity)
             }
@@ -344,10 +392,6 @@ struct BodyMapView: View {
                         $0.now = BodyNumbers(kg: $0.now.kg + kilos, fat: $0.now.fat + fat)
                         $0.goal = BodyNumbers(kg: $0.goal.kg + kilos, fat: $0.goal.fat + fat)
                         $0.weightTouched = true
-                        if !$0.taped {
-                            $0.waist = next == .male ? 100 : 80
-                            $0.neck = next == .male ? 40 : 33
-                        }
                     }
                 }
             }
@@ -356,20 +400,20 @@ struct BodyMapView: View {
 
     private var tones: some View {
         HStack(spacing: 0) {
-            ForEach(BodyTone.all.indices, id: \.self) { index in
+            ForEach(BodyInk.tones.indices, id: \.self) { index in
                 let on = map.tone == index
                 Button {
                     withAnimation(Motion.respond) { update { $0.tone = index } }
                 } label: {
                     Circle()
-                        .fill(Color(hex: BodyTone.all[index]))
-                        .overlay { Circle().strokeBorder(Color.black.opacity(0.25), lineWidth: 1) }
-                        .frame(width: 20, height: 20)
-                        .padding(3)
+                        .fill(Color(hex: BodyInk.tones[index]))
+                        .overlay { Circle().strokeBorder(Theme.ink.opacity(0.25), lineWidth: 1) }
+                        .frame(width: 26, height: 26)
+                        .padding(4)
                         .overlay {
-                            if on { Circle().strokeBorder(Theme.ink, lineWidth: 1.5) }
+                            if on { Circle().strokeBorder(Theme.ink, lineWidth: 2) }
                         }
-                        .frame(width: 30, height: 44)
+                        .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -380,17 +424,16 @@ struct BodyMapView: View {
         .sensoryFeedback(Feel.tick, trigger: map.tone)
     }
 
-    /// Now and goal, alive under one light: the outfit above, the move below, a drag to turn.
+    /// Now and goal, alive on one stage: what they wear above, how they move below, a drag to turn.
     private var stage: some View {
         let ready = studio.stage.allSatisfy { $0 != nil }
         return ZStack {
-            RadialGradient(colors: [Color(hex: 0xFFECD6).opacity(0.07), .clear], center: UnitPoint(x: 0.5, y: 0.4), startRadius: 0, endRadius: 260)
             if let gpu = studio.gpu {
                 BodyStageView(
                     gpu: gpu,
                     bodies: studio.stage,
+                    ink: ink,
                     outfit: outfit,
-                    tone: tone,
                     move: reduceMotion && move == .auto ? .stand : move,
                     running: stageOnScreen && scenePhase == .active,
                     still: reduceMotion,
@@ -405,22 +448,30 @@ struct BodyMapView: View {
                 HStack(spacing: 0) {
                     ForEach(0..<2, id: \.self) { index in
                         BodyFigureShape(build: BodyFigure.build(bmi: bmi(index == 0 ? map.now : map.goal)), female: female)
-                            .fill(Color.white.opacity(0.85))
+                            .fill(Theme.ink.opacity(0.85))
                             .aspectRatio(BodyFigure.grid.width / BodyFigure.grid.height, contentMode: .fit)
                             .padding(.vertical, 56)
                             .frame(maxWidth: .infinity)
                     }
                 }
+                #if DEBUG
+                .overlay(alignment: .center) {
+                    Text(verbatim: BodyGPU.failure ?? "")
+                        .font(.system(size: 11))
+                        .foregroundStyle(Theme.over)
+                        .padding(8)
+                }
+                #endif
             } else {
                 ProgressView()
-                    .tint(.white)
+                    .tint(Theme.ink)
             }
             VStack(spacing: 0) {
                 StageChoice(options: BodyOutfit.allCases, selection: outfitBinding) { $0.title }
                 if !map.turned, studio.gpu != nil {
                     Label("Drag to turn", systemImage: "arrow.left.and.right")
                         .font(.ui(12))
-                        .foregroundStyle(Color.white.opacity(0.54))
+                        .foregroundStyle(Theme.tertiary)
                         .padding(.top, 8)
                         .transition(.opacity)
                         .accessibilityHidden(true)
@@ -432,9 +483,8 @@ struct BodyMapView: View {
         }
         .frame(maxWidth: .infinity)
         .aspectRatio(1 / 1.08, contentMode: .fit)
-        .background(Color(hex: 0x0E0F11))
+        .background(glass ? Color(hex: 0x131417) : Theme.inset)
         .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .environment(\.colorScheme, .dark)
         .onGeometryChange(for: Bool.self) { $0.frame(in: .scrollView).maxY > 60 } action: { stageOnScreen = $0 }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(Text("Your body now and your goal, moving. Drag to turn them."))
@@ -448,16 +498,21 @@ struct BodyMapView: View {
         Binding(get: { move }, set: { value in update { $0.move = value.rawValue } })
     }
 
+    /// Under each body its weight, then one bar: lean in grey, fat in the amber of the dots, as
+    /// long as the body is heavy. The two bars side by side are the change.
     private var stageLabels: some View {
-        HStack(alignment: .top, spacing: 0) {
-            stageLabel(when: Text("Now"), body: map.now, delta: nil)
-            stageLabel(when: Text("Goal"), body: map.goal, delta: map.goal.kg - map.now.kg)
+        // A fast's day keeps the plan's own numbers, to the gram: they are only looked at here.
+        let now = preview?.now ?? map.now, goal = preview?.then ?? map.goal
+        let heaviest = max(now.kg, goal.kg)
+        return HStack(alignment: .top, spacing: 0) {
+            stageLabel(when: preview == nil ? Text("Now") : Text("Today"), body: now, delta: nil, heaviest: heaviest)
+            stageLabel(when: preview.map { Text(verbatim: $0.day) } ?? Text("Goal"), body: goal, delta: goal.kg - now.kg, heaviest: heaviest)
         }
-        .accessibilityElement(children: .combine)
     }
 
-    private func stageLabel(when: Text, body: BodyNumbers, delta: Double?) -> some View {
-        VStack(spacing: 0) {
+    private func stageLabel(when: Text, body: BodyNumbers, delta: Double?, heaviest: Double) -> some View {
+        let gainsFat = (preview?.then ?? map.goal).fatKg > (preview?.now ?? map.now).fatKg
+        return VStack(spacing: 0) {
             when
                 .font(.ui(14))
                 .foregroundStyle(Theme.secondary)
@@ -470,71 +525,32 @@ struct BodyMapView: View {
                     .font(.ui(16))
                     .foregroundStyle(Theme.secondary)
             }
+            CompositionBar(lean: body.leanKg, fat: body.fatKg, full: heaviest)
+                .frame(width: 128, height: 8)
+                .padding(.top, 6)
+                .padding(.bottom, 7)
+                .accessibilityHidden(true)
             Text("\(percentText(body.fat)) fat")
                 .font(.ui(15))
                 .monospacedDigit()
                 .foregroundStyle(Theme.secondary)
+                .contentTransition(.numericText(value: body.fat))
             if let delta {
                 Group {
                     if abs(delta) < 0.05 {
                         Text("Same weight")
                     } else {
-                        Text(verbatim: (delta < 0 ? "−" : "+") + abs(delta).weightText)
+                        Text(verbatim: signedWeight(delta))
                     }
                 }
                 .font(.ui(15, .medium))
                 .monospacedDigit()
-                .foregroundStyle(delta > 0.05 && map.goal.fatKg > map.now.fatKg ? Theme.watchText : Theme.onTarget)
+                .foregroundStyle(delta > 0.05 && gainsFat ? Theme.watchText : Theme.onTarget)
                 .contentTransition(.numericText(value: delta))
                 .padding(.top, 2)
             }
         }
         .frame(maxWidth: .infinity)
-    }
-
-    /// What changes, fat and lean, from now to the goal; on the fat map, what its colors mean.
-    private var key: some View {
-        VStack(spacing: 8) {
-            if outfit == .fat {
-                HStack(spacing: 8) {
-                    Text("Thin fat")
-                    LinearGradient(colors: Self.ramp.map { Color(hex: $0) }, startPoint: .leading, endPoint: .trailing)
-                        .frame(width: 110, height: 8)
-                        .clipShape(Capsule())
-                    Text("Thick fat")
-                }
-                .font(.ui(13))
-                .foregroundStyle(Theme.tertiary)
-                .accessibilityElement(children: .combine)
-            }
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 18) { keyItems }
-                VStack(spacing: 6) { keyItems }
-            }
-        }
-        .frame(maxWidth: .infinity)
-    }
-
-    @ViewBuilder private var keyItems: some View {
-        keyItem("Fat mass", color: Theme.energy, from: map.now.fatKg, to: map.goal.fatKg)
-        keyItem("Lean mass", color: Theme.protein, from: map.now.leanKg, to: map.goal.leanKg)
-    }
-
-    private func keyItem(_ title: LocalizedStringKey, color: Color, from: Double, to: Double) -> some View {
-        HStack(spacing: 7) {
-            Circle()
-                .fill(color)
-                .frame(width: 9, height: 9)
-            Text(title)
-                .foregroundStyle(Theme.secondary)
-            Text(verbatim: "\(from.formatted(.number.precision(.fractionLength(1)))) → \(to.weightText)")
-                .fontWeight(.medium)
-                .foregroundStyle(Theme.ink)
-        }
-        .font(.ui(14))
-        .monospacedDigit()
-        .lineLimit(1)
-        .fixedSize()
         .accessibilityElement(children: .combine)
     }
 
@@ -550,21 +566,15 @@ struct BodyMapView: View {
                 Spacer(minLength: 4)
                 weightStepper(which)
             }
-            Text(which == .now ? "Which one looks like you? Tap the closest, then slide to fine-tune." : "The body you want, at the weight you want. It stays as it is while you change the rest.")
-                .font(.ui(14))
-                .foregroundStyle(Theme.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-            picker(which)
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
-                Text("\(percentText(body.fat)) fat")
-                    .font(.ui(22, .semibold))
-                    .monospacedDigit()
-                    .foregroundStyle(Theme.ink)
-                    .contentTransition(.numericText(value: body.fat))
-                Text("\(level.title), \(body.leanKg.weightText) lean")
+            if which == .now {
+                Text("Which one looks like you?")
                     .font(.ui(15))
                     .foregroundStyle(Theme.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+            }
+            picker(which)
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline, spacing: 10) { readout(body, level) }
+                VStack(alignment: .leading, spacing: 2) { readout(body, level) }
             }
             if level == .beyond {
                 Text("That much lean mass at \(heightText) is more than most people build without drugs. At \(body.kg.weightText), the natural range starts at \(percentText(frame.naturalLeast(kg: body.kg).rounded(.up))) fat.")
@@ -580,6 +590,21 @@ struct BodyMapView: View {
             }
         }
         .animation(Motion.settle, value: level == .beyond)
+    }
+
+    @ViewBuilder private func readout(_ body: BodyNumbers, _ level: MuscleLevel) -> some View {
+        Text("\(percentText(body.fat)) fat")
+            .font(.ui(22, .semibold))
+            .monospacedDigit()
+            .foregroundStyle(Theme.ink)
+            .contentTransition(.numericText(value: body.fat))
+            .lineLimit(1)
+            .fixedSize()
+        Text("\(level.title), \(body.leanKg.weightText) lean")
+            .font(.ui(15))
+            .foregroundStyle(Theme.secondary)
+            .lineLimit(1)
+            .fixedSize()
     }
 
     private func weightStepper(_ which: Which) -> some View {
@@ -631,7 +656,7 @@ struct BodyMapView: View {
                         withAnimation(Motion.respond) { setFat(which, Double(fat)) }
                     } label: {
                         VStack(spacing: 1) {
-                            BodyThumb(picture: lineupPicture(option), studio: studio, bmi: bmi(option), dim: level == .beyond)
+                            BodyThumb(picture: picture(option, size), studio: studio, bmi: bmi(option), dim: level == .beyond)
                             Text(verbatim: percentText(Double(fat)))
                                 .font(.ui(15, .semibold))
                                 .monospacedDigit()
@@ -673,31 +698,30 @@ struct BodyMapView: View {
         return low...max(high, low + 1)
     }
 
-    private func lineupPicture(_ body: BodyNumbers) -> BodyPicture {
-        BodyPicture(frame: frame, body: body, tone: tone, width: Self.lineupSize.width, height: Self.lineupSize.height)
-    }
-
     private func lineupPictures(_ body: BodyNumbers) -> [BodyPicture] {
-        frame.choices(around: body).map { lineupPicture(BodyNumbers(kg: body.kg, fat: Double($0))) }
+        frame.choices(around: body).map { picture(BodyNumbers(kg: body.kg, fat: Double($0)), Self.lineupSize) }
     }
 
-    /// Your body fat from a tape measure, for when no body looks quite like you.
+    /// Your body fat from a tape measure, for when no body looks quite like you. The fields start
+    /// empty: a number you did not type is never offered as yours.
     private var tape: some View {
-        let measured = frame.tape(waist: map.waist, neck: map.neck, hips: map.hips)
+        let measured = map.waist.flatMap { waist in map.neck.flatMap { neck in frame.tape(waist: waist, neck: neck, hips: map.hips ?? 0) } }
+        let typed = map.waist != nil && map.neck != nil && (!female || map.hips != nil)
         return VStack(alignment: .leading, spacing: 12) {
             Button {
                 withAnimation(Motion.settle) { tapeOpen.toggle() }
             } label: {
-                HStack(spacing: 6) {
+                HStack(spacing: 10) {
+                    SymbolTile(systemImage: "ruler", color: Theme.ink, glyph: Theme.ink)
                     Text("Not sure? Measure it")
-                        .font(.ui(15, .medium))
+                        .font(.ui(15))
                         .foregroundStyle(Theme.ink)
+                    Spacer(minLength: 0)
                     Image(systemName: "chevron.down")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(Theme.secondary)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Theme.tertiary)
                         .rotationEffect(.degrees(tapeOpen ? 180 : 0))
                 }
-                .frame(minHeight: 32)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -712,22 +736,16 @@ struct BodyMapView: View {
                         tapeField("Neck", value: \.neck)
                         if female { tapeField("Hips", value: \.hips) }
                     }
-                    if let measured {
-                        HStack(spacing: 12) {
-                            Button {
-                                withAnimation(Motion.respond) { setFat(.now, measured.rounded()) }
-                                Feel.play(.click)
-                            } label: {
-                                Text("Use \(percentText(measured.rounded()))")
-                            }
-                            .buttonStyle(SoftButtonStyle())
-                            if !map.taped {
-                                Text("Example numbers: put in yours.")
-                                    .font(.ui(13))
-                                    .foregroundStyle(Theme.tertiary)
-                            }
+                    if let measured, typed {
+                        Button {
+                            withAnimation(Motion.respond) { setFat(.now, measured.rounded()) }
+                            Feel.play(.click)
+                        } label: {
+                            Text("Use \(percentText(measured.rounded()))")
                         }
-                    } else {
+                        .buttonStyle(SoftButtonStyle())
+                        .transition(.opacity)
+                    } else if typed {
                         Text("The waist must be wider than the neck.")
                             .font(.ui(14))
                             .foregroundStyle(Theme.watchText)
@@ -736,19 +754,19 @@ struct BodyMapView: View {
                 .transition(.opacity)
             }
         }
+        .padding(.top, 2)
     }
 
-    private func tapeField(_ title: LocalizedStringKey, value: WritableKeyPath<BodyMapSettings, Double>) -> some View {
+    private func tapeField(_ title: LocalizedStringKey, value: WritableKeyPath<BodyMapSettings, Double?>) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(title)
                 .font(.ui(13))
                 .foregroundStyle(Theme.secondary)
             HStack(alignment: .firstTextBaseline, spacing: 3) {
                 TextField(title, value: Binding(get: { map[keyPath: value] }, set: { measure in
-                    guard measure > 0, measure < 250 else { return }
-                    map[keyPath: value] = measure
-                    map.taped = true
-                }), format: .number.precision(.fractionLength(0...1)))
+                    // Anything a body cannot measure is not kept.
+                    map[keyPath: value] = measure.flatMap { $0 > 10 && $0 < 250 ? $0 : nil }
+                }), format: .number.precision(.fractionLength(0...1)), prompt: Text(verbatim: "0"))
                 .keyboardType(.decimalPad)
                 .font(.number(22))
                 .foregroundStyle(Theme.ink)
@@ -763,63 +781,111 @@ struct BodyMapView: View {
         .background(Theme.well, in: RoundedRectangle(cornerRadius: Theme.insetRadius, style: .continuous))
     }
 
-    /// How long from now to the goal, naturally, and why.
+    /// How long from now to the goal, naturally: the time big, what changes and how fast, then
+    /// what it takes each day.
     private var time: some View {
         let plan = frame.plan(from: map.now, to: map.goal)
         let when = Calendar.current.date(byAdding: .day, value: Int(plan.months * 30.44), to: .now) ?? .now
-        return VStack(alignment: .leading, spacing: 6) {
-            Group {
-                if plan.months < 0.25 {
-                    Text("You are there")
-                } else if plan.months < 2 {
-                    let weeks = max(1, Int((plan.months * 4.35).rounded()))
-                    Text("About \(weeks) weeks")
-                } else if plan.months > 30 {
-                    Text("Years, not months")
-                } else {
-                    let months = Int(plan.months.rounded())
-                    Text("About \(months) months")
+        let moving = plan.months >= 0.25
+        return VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Group {
+                    if !moving {
+                        Text("You are there")
+                    } else if plan.months < 2 {
+                        let weeks = max(1, Int((plan.months * 4.35).rounded()))
+                        Text("About \(weeks) weeks")
+                    } else if plan.months > 30 {
+                        Text("Years, not months")
+                    } else {
+                        let months = Int(plan.months.rounded())
+                        Text("About \(months) months")
+                    }
+                }
+                .bigNumber(28)
+                .foregroundStyle(Theme.ink)
+                .contentTransition(.numericText())
+                if moving, plan.months <= 30 {
+                    Text("Around \(when.formatted(.dateTime.month(.wide).year()))")
+                        .font(.ui(15))
+                        .foregroundStyle(Theme.secondary)
                 }
             }
-            .bigNumber(28)
-            .foregroundStyle(Theme.ink)
-            .contentTransition(.numericText())
-            if plan.months >= 0.25, plan.months <= 30 {
-                Text("Around \(when.formatted(.dateTime.month(.wide).year()))")
-                    .font(.ui(15))
-                    .foregroundStyle(Theme.secondary)
-            }
-            why(plan)
-                .font(.ui(14))
-                .foregroundStyle(Theme.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.top, 2)
-            if plan.leanChange < -1 {
-                Text("This goal has \((-plan.leanChange).weightText) less lean mass than you: muscle you would lose. Keep lifting and eat enough protein to hold on to it.")
-                    .font(.ui(14))
-                    .foregroundStyle(Theme.watchText)
-                    .fixedSize(horizontal: false, vertical: true)
+            if moving {
+                VStack(spacing: 8) {
+                    if abs(plan.fatChange) >= 0.1 {
+                        changeRow(Color(hex: BodyInk.fatHex), Text("\(signedWeight(plan.fatChange)) of fat"), pace: Text("\(plan.fatPerWeek.weeklyWeightText) a week"))
+                    }
+                    if plan.leanChange >= 0.3 {
+                        changeRow(Theme.ink.opacity(0.4), Text("\(signedWeight(plan.leanChange)) of lean mass"), pace: Text("\(plan.leanPerMonth.weeklyWeightText) a month"))
+                    } else if plan.leanChange < -1 {
+                        changeRow(Theme.ink.opacity(0.4), Text("\(signedWeight(plan.leanChange)) of lean mass"), pace: nil)
+                    }
+                }
+                if plan.leanChange < -1 {
+                    Text("This goal has less lean mass than you: muscle you would lose. Lifting and protein hold on to it.")
+                        .font(.ui(14))
+                        .foregroundStyle(Theme.watchText)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Rectangle()
+                    .fill(Theme.hairline)
+                    .frame(height: 1)
+                VStack(alignment: .leading, spacing: 10) {
+                    need(MacroTile(macro: .protein), Text("\(proteinText(plan.proteinGrams)) of protein a day"))
+                    if plan.kcalPerDay < 0 {
+                        need(SymbolTile(systemImage: "flame.fill", color: Theme.energy, glyph: Theme.energyDeep), Text("About \((-plan.kcalPerDay).kcalText) kcal a day under what you burn"))
+                    } else if plan.kcalPerDay > 0 {
+                        need(SymbolTile(systemImage: "flame.fill", color: Theme.energy, glyph: Theme.energyDeep), Text("About \(plan.kcalPerDay.kcalText) kcal a day over what you burn"))
+                    }
+                    need(SymbolTile(systemImage: "dumbbell.fill", color: Theme.ink, glyph: Theme.ink), Text("Lifting 2 to 4 times a week"))
+                }
             }
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 14)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.well, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+    }
+
+    private func proteinText(_ grams: Double) -> String {
+        Measurement(value: grams, unit: UnitMass.grams).formatted(
+            .measurement(width: .abbreviated, usage: .asProvided, numberFormatStyle: .number.precision(.fractionLength(0)))
+        )
+    }
+
+    /// What changes and how fast, in one line: a dot in its color, the kilos, the pace.
+    private func changeRow(_ color: Color, _ what: Text, pace: Text?) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Circle()
+                .fill(color)
+                .frame(width: 9, height: 9)
+                .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 1 }
+            what
+                .font(.ui(15, .medium))
+                .monospacedDigit()
+                .foregroundStyle(Theme.ink)
+            Spacer(minLength: 8)
+            if let pace {
+                pace
+                    .font(.ui(14))
+                    .monospacedDigit()
+                    .foregroundStyle(Theme.secondary)
+            }
+        }
         .accessibilityElement(children: .combine)
     }
 
-    private func why(_ plan: BodyPlan) -> Text {
-        let fat = abs(plan.fatChange).weightText, week = plan.fatPerWeek.weeklyWeightText
-        let lean = plan.leanChange.weightText, month = plan.leanPerMonth.weeklyWeightText
-        let loses = plan.fatChange < -0.05, gainsFat = plan.fatChange > 0.05, gainsLean = plan.leanChange > 0.3
-        switch (loses, gainsFat, gainsLean) {
-        case (true, _, true): return Text("Lose \(fat) of fat at about \(week) a week and add \(lean) of lean mass at about \(month) a month, both at once.")
-        case (true, _, false): return Text("Lose \(fat) of fat at about \(week) a week.")
-        case (_, true, true): return Text("Add \(lean) of lean mass at about \(month) a month, and put on \(fat) of fat.")
-        case (_, true, false): return Text("Put on \(fat) of fat.")
-        case (_, _, true): return Text("Add \(lean) of lean mass at about \(month) a month.")
-        default: return Text("Same body, nothing to change.")
+    /// One thing the change takes: its tile and one line.
+    private func need(_ tile: some View, _ text: Text) -> some View {
+        HStack(spacing: 10) {
+            tile
+            text
+                .font(.ui(15))
+                .foregroundStyle(Theme.ink)
+                .fixedSize(horizontal: false, vertical: true)
         }
+        .accessibilityElement(children: .combine)
     }
 
     // MARK: Every body
@@ -828,11 +894,11 @@ struct BodyMapView: View {
     /// names stay put on the left and the bodies scroll beside them, like a frozen column.
     private enum Grid {
         static let name: CGFloat = 96
-        static let cell: CGFloat = 84
+        static let cell: CGFloat = 64
         static let gap: CGFloat = 2
         static let head: CGFloat = 22
-        static let row: CGFloat = 166
-        static let thumb = CGSize(width: 70, height: 136)
+        static let row: CGFloat = 138
+        static let thumb = CGSize(width: 52, height: 112)
 
         static func x(_ column: Int) -> CGFloat { CGFloat(column) * (cell + gap) + cell / 2 }
         static func y(_ row: Int) -> CGFloat { head + gap + CGFloat(row) * (Self.row + gap) + 4 + thumb.height / 2 }
@@ -859,19 +925,32 @@ struct BodyMapView: View {
 
     private var chartPictures: [BodyPicture] {
         rows.indices.flatMap { row in
-            columns.indices.map { column in
-                BodyPicture(frame: frame, body: cellBody(row: row, column: column), tone: tone, width: Grid.thumb.width, height: Grid.thumb.height)
-            }
+            columns.indices.map { column in picture(cellBody(row: row, column: column), Grid.thumb) }
         }
     }
 
     private func chartPane(_ reader: ScrollViewProxy) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             SectionLabel(title: "Every body at \(heightText)")
-            Text("Muscle down, fat across, the weight under each. The dashed line is \(map.now.kg.weightText), the dot is you, the green ring your goal. Tap a body to make it your goal.")
-                .font(.ui(14))
-                .foregroundStyle(Theme.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+            // The chart's three marks, drawn as they are on it, each with its name.
+            HStack(spacing: 14) {
+                mark(Text(map.now.kg.weightText)) {
+                    Line()
+                        .stroke(Theme.ink.opacity(0.8), style: StrokeStyle(lineWidth: 2, lineCap: .round, dash: [4, 4]))
+                        .frame(width: 18, height: 2)
+                }
+                mark(Text("You")) {
+                    Circle()
+                        .fill(Theme.ink)
+                        .frame(width: 11, height: 11)
+                }
+                mark(Text("Goal")) {
+                    Circle()
+                        .strokeBorder(Theme.onTarget, lineWidth: 2.5)
+                        .frame(width: 13, height: 13)
+                }
+            }
+            .accessibilityHidden(true)
             HStack(alignment: .top, spacing: 0) {
                 rowNames
                 ScrollViewReader { across in
@@ -895,6 +974,19 @@ struct BodyMapView: View {
                     .onChange(of: map.sex) { _, _ in across.scrollTo(ChartColumn(index: focusColumn), anchor: .center) }
                 }
             }
+            Text("Tap a body to make it your goal.")
+                .font(.ui(14))
+                .foregroundStyle(Theme.secondary)
+        }
+    }
+
+    private func mark(_ name: Text, @ViewBuilder sign: () -> some View) -> some View {
+        HStack(spacing: 6) {
+            sign()
+            name
+                .font(.ui(14))
+                .monospacedDigit()
+                .foregroundStyle(Theme.secondary)
         }
     }
 
@@ -950,7 +1042,6 @@ struct BodyMapView: View {
 
     private func chartCell(row: Int, column: Int, reader: ScrollViewProxy) -> some View {
         let body = cellBody(row: row, column: column)
-        let picture = BodyPicture(frame: frame, body: body, tone: tone, width: Grid.thumb.width, height: Grid.thumb.height)
         return Button {
             withAnimation(Motion.respond) {
                 update { $0.goal = BodyNumbers(kg: (body.kg * 2).rounded() / 2, fat: body.fat) }
@@ -959,9 +1050,9 @@ struct BodyMapView: View {
             withAnimation(reduceMotion ? nil : Motion.settle) { reader.scrollTo(Anchor.stage, anchor: .top) }
         } label: {
             VStack(spacing: 2) {
-                BodyThumb(picture: picture, studio: studio, bmi: bmi(body))
+                BodyThumb(picture: picture(body, Grid.thumb), studio: studio, bmi: bmi(body))
                 Text(verbatim: "\(Int(body.kg.rounded())) kg")
-                    .font(.ui(14, .medium))
+                    .font(.ui(13, .medium))
                     .monospacedDigit()
                     .foregroundStyle(Theme.secondary)
             }
@@ -1003,7 +1094,7 @@ struct BodyMapView: View {
         return Canvas { context, _ in
             let me = spot(now), aim = spot(goal)
             let line = rows.indices.map { row in CGPoint(x: x(100 * (1 - frame.leanKg(index: rows[row]) / now.kg)), y: Grid.y(row)) }
-            let left = Grid.x(0) - 34, right = Grid.x(columns.count - 1) + 34
+            let left = Grid.x(0) - 28, right = Grid.x(columns.count - 1) + 28
             var clipped = context
             clipped.clip(to: Path(CGRect(x: left, y: 0, width: right - left, height: height)))
             var dashed = Path()
@@ -1013,14 +1104,6 @@ struct BodyMapView: View {
             way.move(to: me)
             way.addLine(to: aim)
             clipped.stroke(way, with: .color(Theme.onTarget.opacity(0.9)), style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
-            // The weight, named where its line is farthest from you, so the label never covers the dot.
-            if let far = line.filter({ $0.x >= left + 10 && $0.x <= right - 10 }).max(by: { hypot($0.x - me.x, $0.y - me.y) < hypot($1.x - me.x, $1.y - me.y) }) {
-                let label = context.resolve(Text(verbatim: now.kg.weightText).font(.ui(13, .semibold)).foregroundStyle(Theme.page))
-                let size = label.measure(in: CGSize(width: 200, height: 40))
-                let pill = CGRect(x: min(max(far.x - size.width / 2 - 8, left), right - size.width - 16), y: far.y - 11, width: size.width + 16, height: 22)
-                context.fill(Path(roundedRect: pill, cornerRadius: 11), with: .color(Theme.ink.opacity(0.95)))
-                context.draw(label, at: CGPoint(x: pill.midX, y: pill.midY))
-            }
             let ring = Path(ellipseIn: CGRect(x: aim.x - 10, y: aim.y - 10, width: 20, height: 20))
             context.fill(ring, with: .color(Theme.page.opacity(0.6)))
             context.stroke(ring, with: .color(Theme.onTarget), lineWidth: 3)
@@ -1030,24 +1113,82 @@ struct BodyMapView: View {
         .frame(width: width, height: height)
     }
 
-    // MARK: Small print
+    // MARK: How it is worked out
 
-    private var smallPrint: some View {
+    /// The sources and the limits, folded away: there for whoever wants them, never in the way.
+    private var method: some View {
         // Percentages go in as values, so each language writes its own: 0.7%, 0,7 %.
         let share = { (percent: Double) in (percent / 100).formatted(.percent.precision(.fractionLength(0...1))) }
-        return VStack(alignment: .leading, spacing: 8) {
-            Text("Lean mass is everything that isn't fat: muscle, bone, organs and water. The muscle levels use the fat-free mass index adjusted for height (Kouri, 1995): about 25 is as much as most men build without drugs, about 21 for women. The tape is the US Navy's method (Hodgdon and Beckett, 1984), right to within about 3 or 4 points.")
-            Text("The time assumes you lose about \(share(0.7)) of your weight a week, between \(share(0.5)) and \(share(1)), which keeps muscle (Helms, 2014), and gain lean mass at typical natural rates, slower the more you have: about 1 kg a month for a man new to lifting, half that for a woman. Doing both at once works best when you are new to lifting or carry some fat.")
-            Text("The body is MakeHuman's (CC0), with its own skeleton and skin weights, shaped from these numbers by its muscle and weight targets. It shows a build, not you: real bodies carry fat in their own places.")
+        return VStack(alignment: .leading, spacing: 10) {
+            Button {
+                withAnimation(Motion.settle) { methodOpen.toggle() }
+            } label: {
+                HStack(spacing: 6) {
+                    Text("How this is worked out")
+                        .font(.ui(14, .medium))
+                        .foregroundStyle(Theme.secondary)
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(Theme.tertiary)
+                        .rotationEffect(.degrees(methodOpen ? 180 : 0))
+                }
+                .frame(minHeight: 36)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            if methodOpen {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Lean mass is everything that isn't fat: muscle, bone, organs and water. The muscle levels use the fat-free mass index adjusted for height (Kouri, 1995): about 25 is as much as most men build without drugs, about 21 for women. The tape is the US Navy's method (Hodgdon and Beckett, 1984), right to within about 3 or 4 points.")
+                    Text("The time assumes you lose about \(share(0.7)) of your weight a week, between \(share(0.5)) and \(share(1)), which keeps muscle (Helms, 2014), and gain lean mass at typical natural rates, slower the more you have: about 1 kg a month for a man new to lifting, half that for a woman. Doing both at once works best when you are new to lifting or carry some fat.")
+                    Text("Protein is about 2.2 g for each kilo of lean mass (Helms, 2014; Morton, 2018). The kcal count a kilo of fat as 7,700 kcal, the way Today does.")
+                    Text("The body is MakeHuman's (CC0), with its own skeleton and skin weights, shaped from these numbers by its muscle and weight targets. It shows a build, not you: real bodies carry fat in their own places.")
+                }
+                .font(.ui(13))
+                .foregroundStyle(Theme.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .transition(.opacity)
+            }
         }
-        .font(.ui(13))
-        .foregroundStyle(Theme.secondary)
-        .fixedSize(horizontal: false, vertical: true)
         .padding(.horizontal, 6)
     }
 }
 
-/// A small choice floating on the stage: a dark capsule of words, the chosen one lit.
+/// A body as one bar: lean in grey, fat in the amber its dots are printed in, as long as the body
+/// is heavy against `full`.
+private struct CompositionBar: View {
+    let lean: Double
+    let fat: Double
+    let full: Double
+
+    var body: some View {
+        GeometryReader { proxy in
+            let width = proxy.size.width - 2, unit = width / CGFloat(max(full, 1))
+            HStack(spacing: 2) {
+                Capsule()
+                    .fill(Theme.ink.opacity(0.32))
+                    .frame(width: max(CGFloat(lean) * unit, 2))
+                Capsule()
+                    .fill(Color(hex: BodyInk.fatHex))
+                    .frame(width: max(CGFloat(fat) * unit, 2))
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .animation(Motion.count, value: lean)
+            .animation(Motion.count, value: fat)
+        }
+    }
+}
+
+/// A straight line across its frame, for the chart's dashed mark.
+private struct Line: Shape {
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        path.move(to: CGPoint(x: rect.minX, y: rect.midY))
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.midY))
+        return path
+    }
+}
+
+/// A small choice floating on the stage: a capsule of words, the chosen one lit.
 private struct StageChoice<Value: Hashable>: View {
     let options: [Value]
     @Binding var selection: Value
@@ -1062,17 +1203,11 @@ private struct StageChoice<Value: Hashable>: View {
                 } label: {
                     Text(verbatim: title(option))
                         .font(.ui(13, .medium))
-                        .foregroundStyle(Color.white)
+                        .foregroundStyle(on ? Theme.selectedInk : Theme.ink)
                         .lineLimit(1)
                         .padding(.horizontal, 10)
                         .frame(height: 30)
-                        .background {
-                            if on {
-                                Capsule()
-                                    .fill(Color.white.opacity(0.16))
-                                    .overlay { Capsule().strokeBorder(Color.white.opacity(0.16), lineWidth: 1) }
-                            }
-                        }
+                        .selectedFill(on, in: Capsule(), off: .clear)
                         .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
@@ -1080,7 +1215,7 @@ private struct StageChoice<Value: Hashable>: View {
             }
         }
         .padding(2)
-        .background(Color.black.opacity(0.42), in: Capsule())
+        .background(Theme.fill, in: Capsule())
         .sensoryFeedback(Feel.tick, trigger: selection)
     }
 }

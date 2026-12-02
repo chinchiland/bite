@@ -25,6 +25,8 @@ enum BodyMotion {
         let angles: Angles
         let left: Reach
         let right: Reach
+        /// How far each hand is closed: 0 flat, 1 a fist.
+        var grip: (left: Float, right: Float) = (0.3, 0.3)
     }
 
     private static let poses: [String: Still] = [
@@ -37,7 +39,8 @@ enum BodyMotion {
                 "thigh.R": SIMD3(1, -4, 7), "shin.R": SIMD3(2, 0, 0), "foot.R": SIMD3(-2, -6, -5),
             ],
             left: Reach(bone: "root", at: SIMD3(0.4, -0.95, 0.55), pole: SIMD3(0.3, 0, -1), flank: .hip),
-            right: Reach(bone: "root", at: SIMD3(0.4, -0.9, 0.5), pole: SIMD3(0.3, 0, -1), flank: .hip)
+            right: Reach(bone: "root", at: SIMD3(0.4, -0.9, 0.5), pole: SIMD3(0.3, 0, -1), flank: .hip),
+            grip: (0.32, 0.28)
         ),
         // Hands on the hips, chest up, feet apart.
         "hips": Still(
@@ -48,7 +51,8 @@ enum BodyMotion {
                 "thigh.R": SIMD3(0, -8, 1), "shin.R": SIMD3(2, 0, 0), "foot.R": SIMD3(0, -10, -1),
             ],
             left: Reach(bone: "root", at: SIMD3(0.12, 1.25, 0.7), pole: SIMD3(1, 0.1, -0.7), flank: .waist),
-            right: Reach(bone: "root", at: SIMD3(0.12, 1.25, 0.7), pole: SIMD3(1, 0.1, -0.7), flank: .waist)
+            right: Reach(bone: "root", at: SIMD3(0.12, 1.25, 0.7), pole: SIMD3(1, 0.1, -0.7), flank: .waist),
+            grip: (0.18, 0.18)
         ),
         // A front double biceps: elbows out at the shoulders, fists by the head, chest high.
         "flex": Still(
@@ -59,7 +63,8 @@ enum BodyMotion {
                 "thigh.R": SIMD3(-2, -10, 1), "shin.R": SIMD3(5, 0, 0), "foot.R": SIMD3(0, -14, -1),
             ],
             left: Reach(bone: "chest", at: SIMD3(2.7, 3.0, 0.7), pole: SIMD3(1, -0.6, -0.1)),
-            right: Reach(bone: "chest", at: SIMD3(2.7, 3.0, 0.7), pole: SIMD3(1, -0.6, -0.1))
+            right: Reach(bone: "chest", at: SIMD3(2.7, 3.0, 0.7), pole: SIMD3(1, -0.6, -0.1)),
+            grip: (1, 1)
         ),
         // Dramatic, the manga way: hips cocked one way and shoulders the other, a hand held up
         // before the face, the other arm flung down and back, the head tilted.
@@ -71,7 +76,8 @@ enum BodyMotion {
                 "thigh.R": SIMD3(3, -10, -7), "shin.R": SIMD3(2, 0, 0), "foot.R": SIMD3(0, -16, 0),
             ],
             left: Reach(bone: "root", at: SIMD3(2.3, 0.3, -1.3), pole: SIMD3(1, 0, 0.3)),
-            right: Reach(bone: "chest", at: SIMD3(0.35, 3.2, 1.95), pole: SIMD3(1, -0.5, 0.2))
+            right: Reach(bone: "chest", at: SIMD3(0.35, 3.2, 1.95), pole: SIMD3(1, -0.5, 0.2)),
+            grip: (0.12, 0.06)
         ),
     ]
 
@@ -80,6 +86,7 @@ enum BodyMotion {
         var left: Reach
         var right: Reach
         var offset = SIMD3<Float>(0, 0, 0)
+        var grip: (left: Float, right: Float) = (0.3, 0.3)
     }
 
     /// Walking in place, one stride every 1.1 s: legs swing, knees fold through the swing, arms
@@ -95,23 +102,24 @@ enum BodyMotion {
             ],
             left: Reach(bone: "root", at: SIMD3(0.4, -0.85, 0.5 - 1.1 * s), pole: SIMD3(0.2, 0, -1), flank: .hip),
             right: Reach(bone: "root", at: SIMD3(0.4, -0.85, 0.5 + 1.1 * s), pole: SIMD3(0.2, 0, -1), flank: .hip),
-            offset: SIMD3(0, 0.22 * (abs(cos(f)) - 0.5), 0)
+            offset: SIMD3(0, 0.22 * (abs(cos(f)) - 0.5), 0),
+            grip: (0.38, 0.38)
         )
     }
 
     private static func frame(_ name: String, _ t: Double) -> Frame {
         if name == "walk" { return walk(t) }
         let still = poses[name] ?? poses["stand"]!
-        return Frame(angles: still.angles, left: still.left, right: still.right)
+        return Frame(angles: still.angles, left: still.left, right: still.right, grip: still.grip)
     }
 
     /// Standing, for the small still bodies.
     static var still: Pose { held(.stand) }
 
     /// One move held still, for Reduce Motion: no breathing, no blend, the walk mid-stride.
-    static func held(_ move: BodyMove) -> Pose {
-        let s = frame(move == .auto ? "stand" : move.rawValue, 0.275)
-        return Pose(angles: s.angles, arms: ["L": (s.left, s.left, 0), "R": (s.right, s.right, 0)], offset: s.offset)
+    static func held(_ move: BodyMove, at moment: Double = 0.275) -> Pose {
+        let s = frame(move == .auto ? "stand" : move.rawValue, moment)
+        return Pose(angles: s.angles, arms: ["L": (s.left, s.left, 0), "R": (s.right, s.right, 0)], offset: s.offset, grip: ["L": s.grip.left, "R": s.grip.right])
     }
 
     /// Holds each pose a while and blends to the next over 1.15 s; or keeps one move.
@@ -150,7 +158,10 @@ enum BodyMotion {
                 angles["root", default: SIMD3(0, 0, 0)] += SIMD3(0, 1.5 * sway, 0.8 * sway)
                 angles["head", default: SIMD3(0, 0, 0)] += SIMD3(0.8 * breath, 2 * sway, 0)
             }
-            return Pose(angles: angles, arms: ["L": (a.left, b.left, e), "R": (a.right, b.right, e)], offset: a.offset + (b.offset - a.offset) * e)
+            return Pose(
+                angles: angles, arms: ["L": (a.left, b.left, e), "R": (a.right, b.right, e)], offset: a.offset + (b.offset - a.offset) * e,
+                grip: ["L": a.grip.left + (b.grip.left - a.grip.left) * e, "R": a.grip.right + (b.grip.right - a.grip.right) * e]
+            )
         }
     }
 }

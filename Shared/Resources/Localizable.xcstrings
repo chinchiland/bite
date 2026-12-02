@@ -17,6 +17,38 @@
         }
       }
     },
+    "%@ a month" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ al mes"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ par mois"
+          }
+        }
+      }
+    },
+    "%@ a week" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ a la semana"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ par semaine"
+          }
+        }
+      }
+    },
     "%@ body fat, %@" : {
       "localizations" : {
         "es" : {
@@ -467,6 +499,54 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ de plus depuis le %@"
+          }
+        }
+      }
+    },
+    "%@ of fat" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ de grasa"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ de gras"
+          }
+        }
+      }
+    },
+    "%@ of lean mass" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ de masa magra"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ de masse maigre"
+          }
+        }
+      }
+    },
+    "%@ of protein a day" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ de proteína al día"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ de protéines par jour"
           }
         }
       }
@@ -2187,6 +2267,38 @@
         }
       }
     },
+    "About %@ kcal a day over what you burn" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unas %@ kcal al día por encima de lo que quemas"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Environ %@ kcal par jour au-dessus de ce que tu brûles"
+          }
+        }
+      }
+    },
+    "About %@ kcal a day under what you burn" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unas %@ kcal al día por debajo de lo que quemas"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Environ %@ kcal par jour sous ce que tu brûles"
+          }
+        }
+      }
+    },
     "About %lld months" : {
       "localizations" : {
         "es" : {
@@ -2401,38 +2513,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ajouter %@"
-          }
-        }
-      }
-    },
-    "Add %@ of lean mass at about %@ a month, and put on %@ of fat." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Añade %@ de masa magra a unos %@ al mes, y gana %@ de grasa."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ajoute %@ de masse maigre à environ %@ par mois, et prends %@ de gras."
-          }
-        }
-      }
-    },
-    "Add %@ of lean mass at about %@ a month." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Añade %@ de masa magra a unos %@ al mes."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ajoute %@ de masse maigre à environ %@ par mois."
           }
         }
       }
@@ -5623,22 +5703,6 @@
         }
       }
     },
-    "Example numbers: put in yours." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Números de ejemplo: pon los tuyos."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Chiffres d’exemple : mets les tiens."
-          }
-        }
-      }
-    },
     "Export your log" : {
       "localizations" : {
         "es" : {
@@ -5763,22 +5827,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Carte du gras"
-          }
-        }
-      }
-    },
-    "Fat mass" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Masa grasa"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Masse grasse"
           }
         }
       }
@@ -6883,6 +6931,22 @@
         }
       }
     },
+    "How this is worked out" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cómo se calcula"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Comment c’est calculé"
+          }
+        }
+      }
+    },
     "How to take them" : {
       "localizations" : {
         "es" : {
@@ -7519,22 +7583,6 @@
         }
       }
     },
-    "Lean mass" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Masa magra"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Masse maigre"
-          }
-        }
-      }
-    },
     "Lean mass is everything that isn't fat: muscle, bone, organs and water. The muscle levels use the fat-free mass index adjusted for height (Kouri, 1995): about 25 is as much as most men build without drugs, about 21 for women. The tape is the US Navy's method (Hodgdon and Beckett, 1984), right to within about 3 or 4 points." : {
       "localizations" : {
         "es" : {
@@ -7659,6 +7707,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Fais de la muscu 2 ou 3 fois par semaine, le jour de ton repas ou le lendemain."
+          }
+        }
+      }
+    },
+    "Lifting 2 to 4 times a week" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pesas de 2 a 4 veces por semana"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Musculation 2 à 4 fois par semaine"
           }
         }
       }
@@ -7963,38 +8027,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Perdre"
-          }
-        }
-      }
-    },
-    "Lose %@ of fat at about %@ a week and add %@ of lean mass at about %@ a month, both at once." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Pierde %@ de grasa a unos %@ por semana y añade %@ de masa magra a unos %@ al mes, las dos cosas a la vez."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Perds %@ de gras à environ %@ par semaine et ajoute %@ de masse maigre à environ %@ par mois, les deux en même temps."
-          }
-        }
-      }
-    },
-    "Lose %@ of fat at about %@ a week." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Pierde %@ de grasa a unos %@ por semana."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Perds %@ de gras à environ %@ par semaine."
           }
         }
       }
@@ -8523,22 +8555,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Comparé aux %lld jours précédents. Aujourd’hui s’ajoute demain."
-          }
-        }
-      }
-    },
-    "Muscle down, fat across, the weight under each. The dashed line is %@, the dot is you, the green ring your goal. Tap a body to make it your goal." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "El músculo de arriba abajo, la grasa de izquierda a derecha y el peso debajo de cada uno. La línea discontinua es %@, el punto eres tú y el anillo verde, tu objetivo. Toca un cuerpo para que sea tu objetivo."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Le muscle de haut en bas, le gras de gauche à droite, le poids sous chaque corps. La ligne pointillée, c’est %@, le point, c’est toi, l’anneau vert, ton objectif. Touche un corps pour en faire ton objectif."
           }
         }
       }
@@ -10495,6 +10511,22 @@
         }
       }
     },
+    "Protein is about 2.2 g for each kilo of lean mass (Helms, 2014; Morton, 2018). The kcal count a kilo of fat as 7,700 kcal, the way Today does." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La proteína: unos 2,2 g por kilo de masa magra (Helms, 2014; Morton, 2018). Las kcal cuentan un kilo de grasa como 7700 kcal, igual que Hoy."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les protéines : environ 2,2 g par kilo de masse maigre (Helms, 2014 ; Morton, 2018). Les kcal comptent un kilo de gras pour 7 700 kcal, comme Aujourd’hui."
+          }
+        }
+      }
+    },
     "Protein shake" : {
       "localizations" : {
         "es" : {
@@ -10507,22 +10539,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Shake protéiné"
-          }
-        }
-      }
-    },
-    "Put on %@ of fat." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Gana %@ de grasa."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Prends %@ de gras."
           }
         }
       }
@@ -11099,22 +11115,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Comme hier ?"
-          }
-        }
-      }
-    },
-    "Same body, nothing to change." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "El mismo cuerpo, nada que cambiar."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Même corps, rien à changer."
           }
         }
       }
@@ -11791,18 +11791,18 @@
         }
       }
     },
-    "Sex and height" : {
+    "Sex, height and skin" : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sexo y altura"
+            "value" : "Sexo, altura y piel"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sexe et taille"
+            "value" : "Sexe, taille et teint"
           }
         }
       }
@@ -12027,6 +12027,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Se déconnecter"
+          }
+        }
+      }
+    },
+    "Skin" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Piel"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Teint"
           }
         }
       }
@@ -12895,6 +12911,22 @@
         }
       }
     },
+    "Tap a body to make it your goal." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toca un cuerpo para que sea tu objetivo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Touche un corps pour en faire ton objectif."
+          }
+        }
+      }
+    },
     "Tap a meal's time to change when you ate it." : {
       "localizations" : {
         "es" : {
@@ -13099,22 +13131,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Le corps est celui de MakeHuman (CC0), avec son squelette et ses poids de peau, façonné à partir de ces chiffres par ses cibles de muscle et de poids. Il montre une silhouette, pas toi : chaque vrai corps stocke son gras à sa façon."
-          }
-        }
-      }
-    },
-    "The body you want, at the weight you want. It stays as it is while you change the rest." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "El cuerpo que quieres, con el peso que quieres. No cambia mientras ajustas el resto."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Le corps que tu veux, au poids que tu veux. Il ne bouge pas quand tu changes le reste."
           }
         }
       }
@@ -13391,38 +13407,6 @@
         }
       }
     },
-    "Thick fat" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Grasa gruesa"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Gras épais"
-          }
-        }
-      }
-    },
-    "Thin fat" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Grasa fina"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Gras fin"
-          }
-        }
-      }
-    },
     "This copy of Bite was installed without Apple Health, so steps, burned calories and weighings stay off." : {
       "localizations" : {
         "es" : {
@@ -13439,18 +13423,18 @@
         }
       }
     },
-    "This goal has %@ less lean mass than you: muscle you would lose. Keep lifting and eat enough protein to hold on to it." : {
+    "This goal has less lean mass than you: muscle you would lose. Lifting and protein hold on to it." : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Este objetivo tiene %@ menos de masa magra que tú: músculo que perderías. Sigue entrenando y come suficiente proteína para conservarlo."
+            "value" : "Este objetivo tiene menos masa magra que tú: músculo que perderías. Las pesas y la proteína lo conservan."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cet objectif a %@ de masse maigre en moins que toi : du muscle que tu perdrais. Continue la muscu et mange assez de protéines pour le garder."
+            "value" : "Cet objectif a moins de masse maigre que toi : du muscle que tu perdrais. La musculation et les protéines le gardent."
           }
         }
       }
@@ -14523,18 +14507,18 @@
         }
       }
     },
-    "Which one looks like you? Tap the closest, then slide to fine-tune." : {
+    "Which one looks like you?" : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "¿Cuál se parece a ti? Toca el más parecido y desliza para afinar."
+            "value" : "¿Cuál se parece a ti?"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Lequel te ressemble ? Touche le plus proche, puis fais glisser pour ajuster."
+            "value" : "Lequel te ressemble ?"
           }
         }
       }

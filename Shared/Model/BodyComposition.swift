@@ -44,11 +44,18 @@ enum MuscleLevel: Int, CaseIterable {
 struct BodyPlan: Equatable {
     let fatChange: Double
     let leanChange: Double
-    /// Fat lost a week: about 0.7% of the weight, inside the 0.5 to 1% that keeps muscle (Helms, 2014).
+    /// Fat a week: lost at about 0.7% of the weight, inside the 0.5 to 1% that keeps muscle
+    /// (Helms, 2014), or put on at 300 g.
     let fatPerWeek: Double
     /// Lean mass a month at the natural rate for the muscle you have now.
     let leanPerMonth: Double
     let months: Double
+    /// Protein a day that feeds the change: about 2.2 g for each kilo of lean mass, to the
+    /// nearest 5 g (Helms, 2014; Morton, 2018).
+    let proteinGrams: Double
+    /// Kilocalories a day under what you burn (negative) or over it: fat at 7,700 kcal a kilo,
+    /// the way Today counts it, and a small surplus when muscle is all that is added.
+    let kcalPerDay: Double
 }
 
 /// A sex and a height: what every body of that frame can be.
@@ -120,7 +127,20 @@ struct BodyFrame: Equatable {
         let female = sex == .female, fatIndex = body.fatKg / squared
         let muscle = 0.5 + (index(leanKg: body.leanKg) - (female ? 15.5 : 19)) / (female ? 10 : 12)
         let weight = 0.5 + (fatIndex - (female ? 5.7 : 4.5)) / 15
-        return (min(max(muscle, 0), 1), min(max(weight, 0), 1), female ? 0.32 : 0.28)
+        return (min(max(muscle, 0), 1), min(max(weight, 0), 1), BodyFrame.bareWeight(for: sex))
+    }
+
+    /// MakeHuman's weight slider for a body with almost no fat, which the fat is measured from.
+    static func bareWeight(for sex: Sex) -> Double { sex == .female ? 0.32 : 0.28 }
+
+    /// A first goal to look at: the muscle you have at an athletic body fat, 15% for a man and
+    /// 23% for a woman, or a little more muscle at the fat you have when you are that lean.
+    func firstGoal(from now: BodyNumbers) -> BodyNumbers {
+        let athletic: Double = sex == .male ? 15 : 23
+        let goal = now.fat > athletic + 2
+            ? BodyNumbers(kg: now.leanKg / (1 - athletic / 100), fat: athletic)
+            : BodyNumbers(kg: now.kg + 2, fat: now.fat * now.kg / (now.kg + 2))
+        return settle(goal, goal: true)
     }
 
     /// From now to a goal: fat at about 0.7% of the weight a week, lean mass at the natural rate
@@ -133,7 +153,19 @@ struct BodyFrame: Equatable {
         let perMonth = rates[level(now).rawValue] * (sex == .female ? 0.5 : 1)
         let fatMonths = fatChange < 0 ? -fatChange / perWeek / 4.35 : fatChange / 0.3 / 4.35
         let leanMonths = leanChange > 0 ? leanChange / perMonth : 0
-        return BodyPlan(fatChange: fatChange, leanChange: leanChange, fatPerWeek: perWeek, leanPerMonth: perMonth, months: max(fatMonths, leanMonths))
+        let protein = (2.2 * max(now.leanKg, goal.leanKg) / 5).rounded() * 5
+        var kcal = 0.0
+        if fatChange < -0.05 {
+            kcal = -(perWeek * 7700 / 7 / 50).rounded() * 50
+        } else if fatChange > 0.05 {
+            kcal = (0.3 * 7700 / 7 / 50).rounded() * 50
+        } else if leanChange > 0.3 {
+            kcal = 250
+        }
+        return BodyPlan(
+            fatChange: fatChange, leanChange: leanChange, fatPerWeek: fatChange > 0.05 ? 0.3 : perWeek, leanPerMonth: perMonth,
+            months: max(fatMonths, leanMonths), proteinGrams: protein, kcalPerDay: kcal
+        )
     }
 
     /// Body fat from a tape measure, the US Navy's way (Hodgdon and Beckett, 1984), in cm.

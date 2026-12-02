@@ -51,5 +51,6 @@ swiftc -o "$OUT/logic-tests" \
   Shared/Model/BodyComposition.swift \
   Bite/Services/BodyRig.swift \
   Bite/Services/BodyMotion.swift \
+  Bite/Services/BodyInk.swift \
   tools/LogicTests/main.swift
 "$OUT/logic-tests" "$PWD"
