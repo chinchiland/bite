@@ -855,13 +855,12 @@ struct BodyMapView: View {
     }
 
     /// What changes and how fast, in one line: a dot in its color, the kilos, the pace. The dot
-    /// stands in a tile's width, so these words start where the needs' words do.
+    /// stays small and close: in French the line is full, and a wider dot breaks it in two.
     private func changeRow(_ color: Color, _ what: Text, pace: Text?) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
             Circle()
                 .fill(color)
                 .frame(width: 9, height: 9)
-                .frame(width: 28)
                 .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 1 }
             what
                 .font(.ui(15, .medium))
@@ -899,8 +898,9 @@ struct BodyMapView: View {
         static let cell: CGFloat = 64
         static let gap: CGFloat = 2
         static let head: CGFloat = 22
-        static let row: CGFloat = 124
-        static let thumb = CGSize(width: 46, height: 100)
+        // Five rows and their heads stand in one screen of an iPhone 16.
+        static let row: CGFloat = 117
+        static let thumb = CGSize(width: 43, height: 94)
 
         static func x(_ column: Int) -> CGFloat { CGFloat(column) * (cell + gap) + cell / 2 }
         static func y(_ row: Int) -> CGFloat { head + gap + CGFloat(row) * (Self.row + gap) + 4 + thumb.height / 2 }

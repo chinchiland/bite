@@ -112,17 +112,26 @@ jobs:
           shoot 176-body-fat-flex $MAN -bodymap.outfit fat -bodymap.move flex
 
           # The first seconds, moving: the stage fades in, the goal grows out of the body of now,
-          # the dots grow; then the poses as Auto plays them.
+          # the dots grow; then the poses as Auto plays them. The recorder is started from Python:
+          # a background job of this shell would ignore the interrupt that ends a recording.
           film() {
             name=$1; seconds=$2; shift 2
             xcrun simctl terminate "$UDID" com.dylan.bite >/dev/null 2>&1 || true
-            xcrun simctl io "$UDID" recordVideo --codec=h264 --force "screenshots/$name.mp4" &
-            REC=$!
-            sleep 2
-            xcrun simctl launch "$UDID" com.dylan.bite -demo YES -health.asked YES "$@" -AppleLocale en_IE
-            sleep "$seconds"
-            kill -INT "$REC" || true
-            wait "$REC" || true
+            python3 - "$UDID" "screenshots/$name.mp4" "$seconds" "$@" <<'PY' || true
+          import signal, subprocess, sys, time
+          udid, out, seconds, flags = sys.argv[1], sys.argv[2], float(sys.argv[3]), sys.argv[4:]
+          recorder = subprocess.Popen(
+              ["xcrun", "simctl", "io", udid, "recordVideo", "--codec=h264", "--force", out],
+              preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL))
+          time.sleep(2)
+          subprocess.run(["xcrun", "simctl", "launch", udid, "com.dylan.bite", "-demo", "YES", "-health.asked", "YES", *flags, "-AppleLocale", "en_IE"])
+          time.sleep(seconds)
+          recorder.send_signal(signal.SIGINT)
+          try:
+              recorder.wait(timeout=30)
+          except subprocess.TimeoutExpired:
+              recorder.kill()
+          PY
           }
           film 180-reveal 8 $MAN -bodymap.move stand
           film 181-auto 16 $MAN -bodymap.move auto
